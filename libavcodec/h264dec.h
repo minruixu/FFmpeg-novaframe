@@ -588,6 +588,15 @@ typedef struct H264Context {
     int non_gray;                       ///< Did we encounter a intra frame after a gray gap frame
     int noref_gray;
     int skip_gray;
+
+    /**
+     * Option: the caller keeps one frame per 1 / skip_nonref_fps seconds, the
+     * way the fps filter does; non-reference pictures it cannot keep are not
+     * decoded. 0 = decode everything.
+     */
+    double skip_nonref_fps;
+    int skip_nonref_pkt;                ///< 1: the current packet's non-reference NAL units are skipped, 2: a picture was
+    int nb_skipped_nonref;              ///< pictures left undecoded because of skip_nonref_fps
 } H264Context;
 
 extern const uint16_t ff_h264_mb_sizes[4];

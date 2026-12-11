@@ -354,6 +354,10 @@ static av_cold int h264_decode_end(AVCodecContext *avctx)
     H264Context *h = avctx->priv_data;
     int i;
 
+    if (h->nb_skipped_nonref)
+        av_log(avctx, AV_LOG_VERBOSE, "skip_nonref_fps: %d non-reference pictures not decoded\n",
+               h->nb_skipped_nonref);
+
     ff_h264_remove_all_refs(h);
     ff_h264_free_tables(h);
 
@@ -681,9 +685,12 @@ static int decode_nal_units(H264Context *h, AVBufferRef *buf_ref,
         H264SliceContext *queued;
         int max_slice_ctx, err;
 
-        if (avctx->skip_frame >= AVDISCARD_NONREF &&
-            nal->ref_idc == 0 && nal->type != H264_NAL_SEI)
+        if ((avctx->skip_frame >= AVDISCARD_NONREF || h->skip_nonref_pkt) &&
+            nal->ref_idc == 0 && nal->type != H264_NAL_SEI) {
+            if (h->skip_nonref_pkt && nal->type == H264_NAL_SLICE)
+                h->skip_nonref_pkt = 2; /* a picture is left out, not just a delimiter */
             continue;
+        }
 
         // FIXME these should stop being context-global variables
         h->nal_ref_idc   = nal->ref_idc;
@@ -1106,6 +1113,37 @@ static int send_next_delayed_frame(H264Context *h, AVFrame *dst_frame,
     return buf_index;
 }
 
+/**
+ * Whether the non-reference picture of a packet has to be decoded when the
+ * caller only keeps one frame per 1 / skip_nonref_fps seconds.
+ *
+ * Such a caller (the fps filter with its default rounding) rounds every
+ * timestamp to the nearest sampling interval and keeps the last picture of
+ * each interval, i.e. the last picture before each instant (k + 0.5) / fps.
+ * A picture is needed if such an instant lies between the picture before it
+ * and the second picture after it: that covers the picture that is kept and
+ * one more on each side, as a margin for timestamps that are not perfectly
+ * regular. All other non-reference pictures can never be kept, and nothing
+ * refers to them.
+ */
+static int nonref_picture_needed(const H264Context *h, const AVPacket *pkt)
+{
+    const AVRational tb = h->avctx->pkt_timebase;
+    double t, d;
+
+    if (h->skip_nonref_fps <= 0)
+        return 1;
+    /* nothing to decide on without a timestamp and a duration */
+    if (pkt->pts == AV_NOPTS_VALUE || pkt->duration <= 0 || tb.num <= 0 || tb.den <= 0)
+        return 1;
+
+    /* time and duration of the picture, in sampling intervals */
+    t = pkt->pts      * av_q2d(tb) * h->skip_nonref_fps;
+    d = pkt->duration * av_q2d(tb) * h->skip_nonref_fps;
+
+    return floor(t - d + 0.5) != floor(t + 2 * d + 0.5);
+}
+
 static int h264_decode_frame(AVCodecContext *avctx, AVFrame *pict,
                              int *got_frame, AVPacket *avpkt)
 {
@@ -1139,6 +1177,8 @@ static int h264_decode_frame(AVCodecContext *avctx, AVFrame *pict,
                                             avctx->err_recognition, avctx);
     }
 
+    h->skip_nonref_pkt = !nonref_picture_needed(h, avpkt);
+
     buf_index = decode_nal_units(h, avpkt->buf, buf, buf_size);
     if (buf_index < 0)
         return AVERROR_INVALIDDATA;
@@ -1149,6 +1189,10 @@ static int h264_decode_frame(AVCodecContext *avctx, AVFrame *pict,
     }
 
     if (!(avctx->flags2 & AV_CODEC_FLAG2_CHUNKS) && (!h->cur_pic_ptr || !h->has_slice)) {
+        if (h->skip_nonref_pkt == 2) {
+            h->nb_skipped_nonref++;
+            return buf_size;
+        }
         if (avctx->skip_frame >= AVDISCARD_NONREF ||
             buf_size >= 4 && !memcmp("Q264", buf, 4))
             return buf_size;
@@ -1186,6 +1230,7 @@ static const AVOption h264_options[] = {
     { "x264_build", "Assume this x264 version if no x264 version found in any SEI", OFFSET(x264_build), AV_OPT_TYPE_INT, {.i64 = -1}, -1, INT_MAX, VD },
     { "skip_gray", "Do not return gray gap frames", OFFSET(skip_gray), AV_OPT_TYPE_BOOL, {.i64 = 0}, 0, 1, VD },
     { "noref_gray", "Avoid using gray gap frames as references", OFFSET(noref_gray), AV_OPT_TYPE_BOOL, {.i64 = 1}, 0, 1, VD },
+    { "skip_nonref_fps", "Do not decode non-reference pictures that a caller keeping one frame per 1/x seconds (the fps filter with default rounding) cannot keep; 0 decodes all", OFFSET(skip_nonref_fps), AV_OPT_TYPE_DOUBLE, {.dbl = 0}, 0, INT_MAX, VD },
     { NULL },
 };
 
