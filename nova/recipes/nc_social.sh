@@ -3,6 +3,10 @@
 # One process: hardware decode, frames copied back to memory, scaled by swscale (bicubic, the
 # scaler the starting design uses), handed to the hardware encoder. The raw-video pipe between a
 # decoding and an encoding process of the starting design is gone.
+# The delivered picture differs from the starting design's on purpose: there, the second process
+# received untagged raw frames and converted them through RGB once more; here that conversion does
+# not happen (the result is closer to the source), and the stream carries the source's transfer
+# and primaries tags instead of "unspecified".
 # The process runs under a background QoS clamp (taskpolicy -c background): same work, same output,
 # lower clock, less energy, more time.
 set -eu

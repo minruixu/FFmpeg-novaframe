@@ -8,6 +8,8 @@
 # -threads 1: with a hardware decoder the decoder's frame threads only take turns.
 # -skip_nonref_fps (h264 decoder option of this fork): pictures nothing refers to are not decoded
 # unless fps, at the same rate, could keep them; the 12 frames fps keeps are the same frames.
+# Assumes what a film master is: H.264, 8-bit 4:2:0, constant frame rate, untouched timestamps.
+# With irregular timestamps the decoder option could leave out a frame that fps would have kept.
 set -eu
 D=$("$FFPROBE" -v error -show_entries format=duration -of csv=p=0 "$SRC")
 if "$FFMPEG" -v error -y -threads 1 -hwaccel videotoolbox -hwaccel_output_format videotoolbox_vld \

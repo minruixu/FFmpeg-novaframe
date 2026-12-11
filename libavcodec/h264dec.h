@@ -595,7 +595,12 @@ typedef struct H264Context {
      * decoded. 0 = decode everything.
      */
     double skip_nonref_fps;
-    int skip_nonref_pkt;                ///< 1: the current packet's non-reference NAL units are skipped, 2: a picture was
+    /**
+     * State of the current packet under skip_nonref_fps.
+     * 0: decode it; 1: its non-reference NAL units are skipped; 2: a slice of a
+     * picture was skipped, so the packet yields no frame and that is not an error.
+     */
+    int skip_nonref_pkt;
     int nb_skipped_nonref;              ///< pictures left undecoded because of skip_nonref_fps
 } H264Context;
 
