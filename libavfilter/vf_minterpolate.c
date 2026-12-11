@@ -19,12 +19,15 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#include "config.h"
 #include "motion_estimation.h"
 #include "libavcodec/mathops.h"
 #include "libavutil/common.h"
 #include "libavutil/mem.h"
 #include "libavutil/opt.h"
 #include "libavutil/pixdesc.h"
+#include "libavutil/pixelutils.h"
+#include "libavutil/time.h"
 #include "avfilter.h"
 #include "filters.h"
 #include "video.h"
@@ -41,6 +44,9 @@
 
 #define NB_FRAMES 4
 #define NB_PIXEL_MVS 32
+/* Every block that covers a pixel adds two entries (one per reference frame)
+ * to that pixel's list, so a pixel takes at most this many blocks. */
+#define MAX_OBMC_BLOCKS (NB_PIXEL_MVS / 2)
 #define NB_CLUSTERS 128
 
 #define ALPHA_MAX 1024
@@ -180,6 +186,14 @@ typedef struct MIContext {
     PixelMVS *pixel_mvs;
     PixelWeights *pixel_weights;
     PixelRefs *pixel_refs;
+    /* Bidirectional compensation accumulates the weighted samples directly
+     * (see bidirectional_obmc_direct()) instead of keeping the per-pixel
+     * lists above; these buffers replace them in that mode. */
+    uint8_t  *acc_count;   ///< blocks accepted so far, per luma pixel
+    uint16_t *acc_weight;  ///< sum of the accepted blocks' OBMC weights, per luma pixel
+    uint32_t *acc_val[4];  ///< sum of weight * sample, per plane (chroma planes at chroma size)
+    int64_t time_me, time_mc; ///< microseconds spent in estimation / compensation
+    int nb_me, nb_mc;         ///< frames estimated / frames compensated
     int (*mv_table[3])[2][2];
     int64_t out_pts;
     int b_width, b_height, b_count;
@@ -320,9 +334,17 @@ static uint64_t get_sad_ob(AVMotionEstContext *me_ctx, int x, int y, int x_mv, i
     x_mv = av_clip(x_mv, x_min, x_max);
     y_mv = av_clip(y_mv, y_min, y_max);
 
-    for (j = -me_ctx->mb_size / 2; j < me_ctx->mb_size * 3 / 2; j++)
-        for (i = -me_ctx->mb_size / 2; i < me_ctx->mb_size * 3 / 2; i++)
-            sad += FFABS(data_ref[x_mv + i + (y_mv + j) * linesize_ref] - data_cur[x + i + (y + j) * linesize_cur]);
+    if (me_ctx->sad_ob) {
+        /* the same sum over the same window (2 * mb_size squared, starting
+         * mb_size / 2 left of and above the block), by the SIMD routine */
+        const int off = me_ctx->mb_size / 2;
+        sad = me_ctx->sad_ob(data_ref + (x_mv - off) + (y_mv - off) * linesize_ref, linesize_ref,
+                             data_cur + (x    - off) + (y    - off) * linesize_cur, linesize_cur);
+    } else {
+        for (j = -me_ctx->mb_size / 2; j < me_ctx->mb_size * 3 / 2; j++)
+            for (i = -me_ctx->mb_size / 2; i < me_ctx->mb_size * 3 / 2; i++)
+                sad += FFABS(data_ref[x_mv + i + (y_mv + j) * linesize_ref] - data_cur[x + i + (y + j) * linesize_cur]);
+    }
 
     return sad + (FFABS(mv_x - me_ctx->pred_x) + FFABS(mv_y - me_ctx->pred_y)) * COST_PRED_SCALE;
 }
@@ -366,16 +388,38 @@ static int config_input(AVFilterLink *inlink)
                            width, height, 0, (mi_ctx->b_width - 1) << mi_ctx->log2_mb_size,
                            0, (mi_ctx->b_height - 1) << mi_ctx->log2_mb_size);
 
-        if (mi_ctx->me_mode == ME_MODE_BIDIR)
+        if (mi_ctx->me_mode == ME_MODE_BIDIR) {
             me_ctx->get_cost = &get_sad_ob;
+#if CONFIG_PIXELUTILS
+            /* SAD over the overlapped window of a block, 2 * mb_size squared;
+             * NULL (no routine of that size) keeps the C loop */
+            me_ctx->sad_ob = av_pixelutils_get_sad_fn(mi_ctx->log2_mb_size + 1,
+                                                      mi_ctx->log2_mb_size + 1, 0, inlink->dst);
+#endif
+        }
         else if (mi_ctx->me_mode == ME_MODE_BILAT)
             me_ctx->get_cost = &get_sbad_ob;
 
-        mi_ctx->pixel_mvs     = av_calloc(width * height, sizeof(*mi_ctx->pixel_mvs));
-        mi_ctx->pixel_weights = av_calloc(width * height, sizeof(*mi_ctx->pixel_weights));
-        mi_ctx->pixel_refs    = av_calloc(width * height, sizeof(*mi_ctx->pixel_refs));
-        if (!mi_ctx->pixel_mvs || !mi_ctx->pixel_weights || !mi_ctx->pixel_refs)
-            return AVERROR(ENOMEM);
+        if (mi_ctx->me_mode == ME_MODE_BIDIR) {
+            mi_ctx->acc_count  = av_calloc(width * height, sizeof(*mi_ctx->acc_count));
+            mi_ctx->acc_weight = av_calloc(width * height, sizeof(*mi_ctx->acc_weight));
+            if (!mi_ctx->acc_count || !mi_ctx->acc_weight)
+                return AVERROR(ENOMEM);
+            for (i = 0; i < mi_ctx->nb_planes; i++) {
+                const int chroma = i == 1 || i == 2;
+                const int pw = chroma ? AV_CEIL_RSHIFT(width,  mi_ctx->log2_chroma_w) : width;
+                const int ph = chroma ? AV_CEIL_RSHIFT(height, mi_ctx->log2_chroma_h) : height;
+                mi_ctx->acc_val[i] = av_calloc(pw * ph, sizeof(*mi_ctx->acc_val[i]));
+                if (!mi_ctx->acc_val[i])
+                    return AVERROR(ENOMEM);
+            }
+        } else {
+            mi_ctx->pixel_mvs     = av_calloc(width * height, sizeof(*mi_ctx->pixel_mvs));
+            mi_ctx->pixel_weights = av_calloc(width * height, sizeof(*mi_ctx->pixel_weights));
+            mi_ctx->pixel_refs    = av_calloc(width * height, sizeof(*mi_ctx->pixel_refs));
+            if (!mi_ctx->pixel_mvs || !mi_ctx->pixel_weights || !mi_ctx->pixel_refs)
+                return AVERROR(ENOMEM);
+        }
 
         if (mi_ctx->me_mode == ME_MODE_BILAT)
             if (!FF_ALLOCZ_TYPED_ARRAY(mi_ctx->int_blocks, mi_ctx->b_count))
@@ -755,6 +799,8 @@ static int inject_frame(AVFilterLink *inlink, AVFrame *avf_in)
         if (mi_ctx->me_mode == ME_MODE_BIDIR) {
 
             if (mi_ctx->frames[1].avf) {
+                const int64_t t0 = av_gettime_relative();
+
                 for (dir = 0; dir < 2; dir++) {
                     mi_ctx->me_ctx.linesize_cur = mi_ctx->frames[2].avf->linesize[0];
                     mi_ctx->me_ctx.linesize_ref = mi_ctx->frames[dir ? 3 : 1].avf->linesize[0];
@@ -765,6 +811,8 @@ static int inject_frame(AVFilterLink *inlink, AVFrame *avf_in)
                         for (mb_x = 0; mb_x < mi_ctx->b_width; mb_x++)
                             search_mv(mi_ctx, mi_ctx->frames[2].blocks, mb_x, mb_y, dir);
                 }
+                mi_ctx->time_me += av_gettime_relative() - t0;
+                mi_ctx->nb_me++;
             }
 
         } else if (mi_ctx->me_mode == ME_MODE_BILAT) {
@@ -860,54 +908,221 @@ static int detect_scene_change(AVFilterContext *ctx)
         pixel_refs->nb++;\
     } while(0)
 
-static void bidirectional_obmc(MIContext *mi_ctx, int alpha)
+/* Effective OBMC weights of one row of a block's window: a pixel that already
+ * took MAX_OBMC_BLOCKS blocks takes no more, the others take the table weight
+ * (a zero weight is not a contribution). Updates the pixels' counters. */
+static av_always_inline void obmc_row_weights(uint8_t *restrict m, uint8_t *restrict cnt,
+                                              uint16_t *restrict wsum,
+                                              const uint8_t *restrict w, int n)
 {
-    int x, y;
-    int width = mi_ctx->frames[0].avf->width;
-    int height = mi_ctx->frames[0].avf->height;
-    int mb_y, mb_x, dir;
+    for (int k = 0; k < n; k++) {
+        const unsigned v = cnt[k] < MAX_OBMC_BLOCKS ? w[k] : 0;
+        m[k]     = v;
+        cnt[k]  += v != 0;
+        wsum[k] += v;
+    }
+}
 
-    for (y = 0; y < height; y++)
-        for (x = 0; x < width; x++)
-            mi_ctx->pixel_refs[x + y * width].nb = 0;
+/* acc += weight * (w1 * frame 1 sample + w2 * frame 2 sample), one window row,
+ * both references displaced without leaving the frame. */
+static av_always_inline void obmc_row_add(uint32_t *restrict acc, const uint8_t *restrict m,
+                                          const uint8_t *restrict r1,
+                                          const uint8_t *restrict r2,
+                                          unsigned w1, unsigned w2, int n)
+{
+    for (int k = 0; k < n; k++)
+        acc[k] += m[k] * (w1 * r1[k] + w2 * r2[k]);
+}
 
-    for (dir = 0; dir < 2; dir++)
+/**
+ * Bidirectional overlapped block motion compensation of one output frame.
+ *
+ * Writes, bit for bit, the frame the list-based code wrote (one ADD_PIXELS()
+ * per block and covered pixel, the lists then evaluated by set_frame_data()
+ * once per plane; bilateral estimation still works that way). Every output
+ * sample is sum(weight * reference sample) / sum(weight) over the blocks whose
+ * window covers its pixel, so the two sums are accumulated while the blocks
+ * are walked and divided once at the end; nothing is stored per block and
+ * pixel. What is kept from the list-based code, because the result depends
+ * on it:
+ *  - blocks are walked in the same order and a pixel takes the first
+ *    MAX_OBMC_BLOCKS blocks that reach it with a non-zero weight;
+ *  - the displacement into each reference is clipped per pixel so that the
+ *    reference position stays inside the frame;
+ *  - a pixel no block reached is the plain blend of the two references;
+ *  - a chroma sample takes the displacements and weights of one luma pixel of
+ *    its group, the last one in raster order (the list-based code computed the
+ *    sample once per luma pixel of the group and the last write stayed); only
+ *    that pixel is accumulated for chroma.
+ */
+static void bidirectional_obmc_direct(MIContext *mi_ctx, int alpha, AVFrame *avf_out)
+{
+    const AVFrame *ref1 = mi_ctx->frames[1].avf;
+    const AVFrame *ref2 = mi_ctx->frames[2].avf;
+    const int width   = ref1->width;
+    const int height  = ref1->height;
+    const int log2_mb = mi_ctx->log2_mb_size;
+    const int win     = 2 << log2_mb;
+    const uint8_t *obmc = obmc_tab_linear[4 - log2_mb];
+    const int cw = mi_ctx->log2_chroma_w;
+    const int ch = mi_ctx->log2_chroma_h;
+    const int has_chroma = mi_ctx->nb_planes >= 3;
+    const int has_alpha  = mi_ctx->nb_planes == 4;
+    const int c_width  = AV_CEIL_RSHIFT(width,  cw);
+    const int c_height = AV_CEIL_RSHIFT(height, ch);
+    const unsigned w1 = ALPHA_MAX - alpha; /* weight of frame 1 */
+    const unsigned w2 = alpha;             /* weight of frame 2 */
+    uint8_t m[32];                         /* effective weights of one window row; win <= 32 */
+    int x, y, dir, mb_x, mb_y, plane;
+
+    memset(mi_ctx->acc_count,  0, width * height * sizeof(*mi_ctx->acc_count));
+    memset(mi_ctx->acc_weight, 0, width * height * sizeof(*mi_ctx->acc_weight));
+    memset(mi_ctx->acc_val[0], 0, width * height * sizeof(*mi_ctx->acc_val[0]));
+    if (has_chroma) {
+        memset(mi_ctx->acc_val[1], 0, c_width * c_height * sizeof(*mi_ctx->acc_val[1]));
+        memset(mi_ctx->acc_val[2], 0, c_width * c_height * sizeof(*mi_ctx->acc_val[2]));
+    }
+    if (has_alpha)
+        memset(mi_ctx->acc_val[3], 0, width * height * sizeof(*mi_ctx->acc_val[3]));
+
+    for (dir = 0; dir < 2; dir++) {
+        const Block *blocks = mi_ctx->frames[2 - dir].blocks;
+        const int a = dir ? alpha : (ALPHA_MAX - alpha);
+
         for (mb_y = 0; mb_y < mi_ctx->b_height; mb_y++)
             for (mb_x = 0; mb_x < mi_ctx->b_width; mb_x++) {
-                int a = dir ? alpha : (ALPHA_MAX - alpha);
-                int mv_x = mi_ctx->frames[2 - dir].blocks[mb_x + mb_y * mi_ctx->b_width].mvs[dir][0];
-                int mv_y = mi_ctx->frames[2 - dir].blocks[mb_x + mb_y * mi_ctx->b_width].mvs[dir][1];
-                int start_x, start_y;
-                int startc_x, startc_y, endc_x, endc_y;
+                int mv_x = blocks[mb_x + mb_y * mi_ctx->b_width].mvs[dir][0];
+                int mv_y = blocks[mb_x + mb_y * mi_ctx->b_width].mvs[dir][1];
+                const int start_x = (mb_x << log2_mb) - mi_ctx->mb_size / 2 + mv_x * a / ALPHA_MAX;
+                const int start_y = (mb_y << log2_mb) - mi_ctx->mb_size / 2 + mv_y * a / ALPHA_MAX;
+                const int startc_x = av_clip(start_x, 0, width - 1);
+                const int startc_y = av_clip(start_y, 0, height - 1);
+                const int endc_x = av_clip(start_x + win, 0, width - 1);
+                const int endc_y = av_clip(start_y + win, 0, height - 1);
+                const int n = endc_x - startc_x;
+                int dx1, dy1, dx2, dy2, inside;
+                int cx_first, cx_last;
 
-                start_x = (mb_x << mi_ctx->log2_mb_size) - mi_ctx->mb_size / 2 + mv_x * a / ALPHA_MAX;
-                start_y = (mb_y << mi_ctx->log2_mb_size) - mi_ctx->mb_size / 2 + mv_y * a / ALPHA_MAX;
-
-                startc_x = av_clip(start_x, 0, width - 1);
-                startc_y = av_clip(start_y, 0, height - 1);
-                endc_x = av_clip(start_x + (2 << mi_ctx->log2_mb_size), 0, width - 1);
-                endc_y = av_clip(start_y + (2 << mi_ctx->log2_mb_size), 0, height - 1);
+                if (n <= 0)
+                    continue;
 
                 if (dir) {
                     mv_x = -mv_x;
                     mv_y = -mv_y;
                 }
 
-                for (y = startc_y; y < endc_y; y++) {
-                    int y_min = -y;
-                    int y_max = height - y - 1;
-                    for (x = startc_x; x < endc_x; x++) {
-                        int x_min = -x;
-                        int x_max = width - x - 1;
-                        int obmc_weight = obmc_tab_linear[4 - mi_ctx->log2_mb_size][(x - start_x) + ((y - start_y) << (mi_ctx->log2_mb_size + 1))];
-                        PixelMVS *pixel_mvs = &mi_ctx->pixel_mvs[x + y * width];
-                        PixelWeights *pixel_weights = &mi_ctx->pixel_weights[x + y * width];
-                        PixelRefs *pixel_refs = &mi_ctx->pixel_refs[x + y * width];
+                /* displacement of the block into frame 1 and into frame 2 */
+                dx1 =  (mv_x * alpha) / ALPHA_MAX;
+                dy1 =  (mv_y * alpha) / ALPHA_MAX;
+                dx2 = -mv_x * (ALPHA_MAX - alpha) / ALPHA_MAX;
+                dy2 = -mv_y * (ALPHA_MAX - alpha) / ALPHA_MAX;
 
-                        ADD_PIXELS(obmc_weight, mv_x, mv_y);
+                /* does every pixel of a window row stay inside both references? */
+                inside = startc_x + dx1 >= 0 && endc_x - 1 + dx1 <= width - 1 &&
+                         startc_x + dx2 >= 0 && endc_x - 1 + dx2 <= width - 1;
+
+                /* chroma columns whose deciding luma pixel lies in [startc_x, endc_x) */
+                cx_first = startc_x >> cw;
+                cx_last  = (endc_x - 1) >> cw;
+                if (FFMIN(((cx_last + 1) << cw) - 1, width - 1) > endc_x - 1)
+                    cx_last--;
+
+                for (y = startc_y; y < endc_y; y++) {
+                    const uint8_t *wrow = obmc + ((y - start_y) << (log2_mb + 1)) + (startc_x - start_x);
+                    const int y1 = av_clip(y + dy1, 0, height - 1);
+                    const int y2 = av_clip(y + dy2, 0, height - 1);
+                    const int cy = y >> ch;
+                    /* is this the luma row that decides chroma row cy? */
+                    const int chroma_row = has_chroma && y == FFMIN(((cy + 1) << ch) - 1, height - 1);
+                    const int cy1 = cy + (y1 - y) / (1 << ch);
+                    const int cy2 = cy + (y2 - y) / (1 << ch);
+
+                    obmc_row_weights(m, mi_ctx->acc_count  + y * width + startc_x,
+                                        mi_ctx->acc_weight + y * width + startc_x, wrow, n);
+
+                    if (inside) {
+                        obmc_row_add(mi_ctx->acc_val[0] + y * width + startc_x, m,
+                                     ref1->data[0] + y1 * ref1->linesize[0] + startc_x + dx1,
+                                     ref2->data[0] + y2 * ref2->linesize[0] + startc_x + dx2,
+                                     w1, w2, n);
+                        if (has_alpha)
+                            obmc_row_add(mi_ctx->acc_val[3] + y * width + startc_x, m,
+                                         ref1->data[3] + y1 * ref1->linesize[3] + startc_x + dx1,
+                                         ref2->data[3] + y2 * ref2->linesize[3] + startc_x + dx2,
+                                         w1, w2, n);
+                        if (chroma_row)
+                            for (plane = 1; plane < 3; plane++) {
+                                uint32_t *acc = mi_ctx->acc_val[plane] + cy * c_width;
+                                const uint8_t *r1 = ref1->data[plane] + cy1 * ref1->linesize[plane] + dx1 / (1 << cw);
+                                const uint8_t *r2 = ref2->data[plane] + cy2 * ref2->linesize[plane] + dx2 / (1 << cw);
+
+                                for (int cx = cx_first; cx <= cx_last; cx++) {
+                                    const int k = FFMIN(((cx + 1) << cw) - 1, width - 1) - startc_x;
+                                    acc[cx] += m[k] * (w1 * r1[cx] + w2 * r2[cx]);
+                                }
+                            }
+                    } else {
+                        for (int k = 0; k < n; k++) {
+                            int x1, x2;
+
+                            if (!m[k])
+                                continue;
+                            x  = startc_x + k;
+                            x1 = av_clip(x + dx1, 0, width - 1);
+                            x2 = av_clip(x + dx2, 0, width - 1);
+
+                            mi_ctx->acc_val[0][x + y * width] += m[k] *
+                                (w1 * ref1->data[0][x1 + y1 * ref1->linesize[0]] +
+                                 w2 * ref2->data[0][x2 + y2 * ref2->linesize[0]]);
+                            if (has_alpha)
+                                mi_ctx->acc_val[3][x + y * width] += m[k] *
+                                    (w1 * ref1->data[3][x1 + y1 * ref1->linesize[3]] +
+                                     w2 * ref2->data[3][x2 + y2 * ref2->linesize[3]]);
+                            if (chroma_row && x == FFMIN((((x >> cw) + 1) << cw) - 1, width - 1)) {
+                                const int cx  = x >> cw;
+                                const int cx1 = cx + (x1 - x) / (1 << cw);
+                                const int cx2 = cx + (x2 - x) / (1 << cw);
+
+                                for (plane = 1; plane < 3; plane++)
+                                    mi_ctx->acc_val[plane][cx + cy * c_width] += m[k] *
+                                        (w1 * ref1->data[plane][cx1 + cy1 * ref1->linesize[plane]] +
+                                         w2 * ref2->data[plane][cx2 + cy2 * ref2->linesize[plane]]);
+                            }
+                        }
                     }
                 }
             }
+    }
+
+    /* Divide. The weight of a block in the two references is its OBMC weight
+     * times w1 and w2, so the weights of a pixel sum to ALPHA_MAX times the
+     * sum of the OBMC weights; rounding as ROUNDED_DIV() does. */
+    for (plane = 0; plane < mi_ctx->nb_planes; plane++) {
+        const int chroma = plane == 1 || plane == 2;
+        const int p_width  = chroma ? c_width  : width;
+        const int p_height = chroma ? c_height : height;
+        const int sw = chroma ? cw : 0;
+        const int sh = chroma ? ch : 0;
+
+        for (y = 0; y < p_height; y++) {
+            /* the luma row whose pixels decide this row */
+            const int yl = FFMIN(((y + 1) << sh) - 1, height - 1);
+            const uint16_t *wsum = mi_ctx->acc_weight + yl * width;
+            const uint32_t *acc  = mi_ctx->acc_val[plane] + y * p_width;
+            const uint8_t *r1 = ref1->data[plane] + y * ref1->linesize[plane];
+            const uint8_t *r2 = ref2->data[plane] + y * ref2->linesize[plane];
+            uint8_t *dst = avf_out->data[plane] + y * avf_out->linesize[plane];
+
+            for (x = 0; x < p_width; x++) {
+                const unsigned s = wsum[FFMIN(((x + 1) << sw) - 1, width - 1)];
+
+                if (s)
+                    dst[x] = (acc[x] + s * (ALPHA_MAX / 2)) / (s * ALPHA_MAX);
+                else
+                    dst[x] = (w1 * r1[x] + w2 * r2[x] + ALPHA_MAX / 2) / ALPHA_MAX;
+            }
+        }
+    }
 }
 
 static void set_frame_data(MIContext *mi_ctx, int alpha, AVFrame *avf_out)
@@ -1133,8 +1348,11 @@ static void interpolate(AVFilterLink *inlink, AVFrame *avf_out)
             break;
         case MI_MODE_MCI:
             if (mi_ctx->me_mode == ME_MODE_BIDIR) {
-                bidirectional_obmc(mi_ctx, alpha);
-                set_frame_data(mi_ctx, alpha, avf_out);
+                const int64_t t0 = av_gettime_relative();
+
+                bidirectional_obmc_direct(mi_ctx, alpha, avf_out);
+                mi_ctx->time_mc += av_gettime_relative() - t0;
+                mi_ctx->nb_mc++;
 
             } else if (mi_ctx->me_mode == ME_MODE_BILAT) {
                 int mb_x, mb_y;
@@ -1226,9 +1444,18 @@ static av_cold void uninit(AVFilterContext *ctx)
     MIContext *mi_ctx = ctx->priv;
     int i, m;
 
+    if (mi_ctx->nb_me || mi_ctx->nb_mc)
+        av_log(ctx, AV_LOG_VERBOSE, "motion estimation: %d frames in %.3f s, "
+               "motion compensation: %d frames in %.3f s\n",
+               mi_ctx->nb_me, mi_ctx->time_me / 1e6, mi_ctx->nb_mc, mi_ctx->time_mc / 1e6);
+
     av_freep(&mi_ctx->pixel_mvs);
     av_freep(&mi_ctx->pixel_weights);
     av_freep(&mi_ctx->pixel_refs);
+    av_freep(&mi_ctx->acc_count);
+    av_freep(&mi_ctx->acc_weight);
+    for (i = 0; i < 4; i++)
+        av_freep(&mi_ctx->acc_val[i]);
     if (mi_ctx->int_blocks)
         for (m = 0; m < mi_ctx->b_count; m++)
             free_blocks(&mi_ctx->int_blocks[m]);

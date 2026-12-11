@@ -21,6 +21,7 @@
 #ifndef AVFILTER_MOTION_ESTIMATION_H
 #define AVFILTER_MOTION_ESTIMATION_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #define AV_ME_METHOD_ESA        1
@@ -59,6 +60,14 @@ typedef struct AVMotionEstContext {
 
     uint64_t (*get_cost)(struct AVMotionEstContext *me_ctx, int x_mb, int y_mb,
                          int mv_x, int mv_y);
+
+    /**
+     * Optional SAD routine for a cost function that compares the overlapped
+     * window of a block (2 * mb_size squared); NULL if there is none.
+     * Same prototype as av_pixelutils_sad_fn.
+     */
+    int (*sad_ob)(const uint8_t *src1, ptrdiff_t stride1,
+                  const uint8_t *src2, ptrdiff_t stride2);
 } AVMotionEstContext;
 
 void ff_me_init_context(AVMotionEstContext *me_ctx, int mb_size, int search_param,

@@ -1,0 +1,112 @@
+--- nova/lineages/core/tmp/vf_minterpolate.combined.c	2026-12-12 01:15:00
++++ libavfilter/vf_minterpolate.c	2026-12-12 01:15:00
+@@ -28,6 +28,7 @@
+ #include "libavutil/opt.h"
+ #include "libavutil/pixdesc.h"
+ #include "libavutil/pixelutils.h"
++#include "libavutil/time.h"
+ #include "avfilter.h"
+ #include "filters.h"
+ #include "video.h"
+@@ -204,6 +205,10 @@
+     uint8_t  *acc_nb;       ///< per luma pixel: number of accepted block contributions (at most OBMC_MAX_ADDS)
+     uint16_t *acc_wsum;     ///< per luma pixel: sum of the OBMC weights of the accepted contributions
+     uint32_t *acc_val[3];   ///< per sample of each plane: sum of weight * blended reference sample
++
++    /* DIAG (measurement-only, not part of any candidate) */
++    int64_t t_me, t_obmc, t_sfd, t_copy, t_filter, t_scd;
++    int64_t n_in, n_interp, n_copy;
+ } MIContext;
+ 
+ #define OFFSET(x) offsetof(MIContext, x)
+@@ -790,7 +795,9 @@
+     mi_ctx->frames[NB_FRAMES - 1] = frame_tmp;
+     mi_ctx->frames[NB_FRAMES - 1].avf = avf_in;
+ 
++    mi_ctx->n_in++;
+     if (mi_ctx->mi_mode == MI_MODE_MCI) {
++        int64_t t0_me = av_gettime_relative();
+ 
+         if (mi_ctx->me_method == AV_ME_METHOD_EPZS) {
+             mi_ctx->mv_table[2] = memcpy(mi_ctx->mv_table[2], mi_ctx->mv_table[1], sizeof(*mi_ctx->mv_table[1]) * mi_ctx->b_count);
+@@ -811,6 +818,7 @@
+                             search_mv(mi_ctx, mi_ctx->frames[2].blocks, mb_x, mb_y, dir);
+                 }
+             }
++            mi_ctx->t_me += av_gettime_relative() - t0_me;
+ 
+         } else if (mi_ctx->me_mode == ME_MODE_BILAT) {
+             Block *block;
+@@ -1397,7 +1405,10 @@
+     }
+ 
+     if (alpha == 0 || alpha == ALPHA_MAX) {
++        int64_t t0_cp = av_gettime_relative();
+         av_frame_copy(avf_out, alpha ? mi_ctx->frames[2].avf : mi_ctx->frames[1].avf);
++        mi_ctx->t_copy += av_gettime_relative() - t0_cp;
++        mi_ctx->n_copy++;
+         return;
+     }
+ 
+@@ -1436,8 +1447,13 @@
+         case MI_MODE_MCI:
+             if (mi_ctx->me_mode == ME_MODE_BIDIR) {
+                 if (mi_ctx->direct_obmc) {
++                    int64_t t0_ob = av_gettime_relative(), t1_ob;
+                     bidirectional_obmc_direct(mi_ctx, alpha);
++                    t1_ob = av_gettime_relative();
+                     set_frame_data_direct(mi_ctx, alpha, avf_out);
++                    mi_ctx->t_obmc += t1_ob - t0_ob;
++                    mi_ctx->t_sfd  += av_gettime_relative() - t1_ob;
++                    mi_ctx->n_interp++;
+                 } else {
+                     bidirectional_obmc(mi_ctx, alpha);
+                     set_frame_data(mi_ctx, alpha, avf_out);
+@@ -1469,8 +1485,20 @@
+     }
+ }
+ 
++static int filter_frame_diag(AVFilterLink *inlink, AVFrame *avf_in);
++
+ static int filter_frame(AVFilterLink *inlink, AVFrame *avf_in)
+ {
++    MIContext *mi_ctx = inlink->dst->priv;
++    int64_t t0 = av_gettime_relative();
++    int ret = filter_frame_diag(inlink, avf_in);
++    /* includes the time spent downstream in ff_filter_frame() */
++    mi_ctx->t_filter += av_gettime_relative() - t0;
++    return ret;
++}
++
++static int filter_frame_diag(AVFilterLink *inlink, AVFrame *avf_in)
++{
+     AVFilterContext *ctx = inlink->dst;
+     AVFilterLink *outlink = ctx->outputs[0];
+     MIContext *mi_ctx = ctx->priv;
+@@ -1496,7 +1524,11 @@
+     if (!mi_ctx->frames[0].avf)
+         return 0;
+ 
+-    mi_ctx->scene_changed = detect_scene_change(ctx);
++    {
++        int64_t t0_scd = av_gettime_relative();
++        mi_ctx->scene_changed = detect_scene_change(ctx);
++        mi_ctx->t_scd += av_gettime_relative() - t0_scd;
++    }
+ 
+     for (;;) {
+         AVFrame *avf_out;
+@@ -1533,6 +1565,13 @@
+     MIContext *mi_ctx = ctx->priv;
+     int i, m;
+ 
++    if (mi_ctx->n_in)
++        av_log(ctx, AV_LOG_ERROR, "DIAG minterpolate direct: in=%"PRId64" interp=%"PRId64" copy=%"PRId64
++               " ms: me=%.1f obmc=%.1f finalize=%.1f copy=%.1f scd=%.1f filter_incl_downstream=%.1f\n",
++               mi_ctx->n_in, mi_ctx->n_interp, mi_ctx->n_copy,
++               mi_ctx->t_me / 1000.0, mi_ctx->t_obmc / 1000.0, mi_ctx->t_sfd / 1000.0,
++               mi_ctx->t_copy / 1000.0, mi_ctx->t_scd / 1000.0, mi_ctx->t_filter / 1000.0);
++
+     av_freep(&mi_ctx->pixel_mvs);
+     av_freep(&mi_ctx->pixel_weights);
+     av_freep(&mi_ctx->pixel_refs);

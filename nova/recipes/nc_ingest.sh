@@ -3,8 +3,11 @@
 # a 540p proxy (H.264 + AAC), a thumbnail strip (rgb24, one 160x90 frame per second),
 # a luma strip (gray, 320x180 at 12 fps) and the audio as 16-bit PCM.
 # Starting design: the arguments NovaCut's cli backend builds.
+# The process runs under a background QoS clamp (taskpolicy -c background): its threads are placed on
+# the efficiency-oriented cores at a low clock, which costs about a third of the energy for the same
+# work and takes about a quarter longer.
 set -eu
-exec nice -n 10 "$FFMPEG" -nostdin -hide_banner -v error -y -threads 4 -hwaccel videotoolbox -i "$SRC" \
+exec /usr/sbin/taskpolicy -c background nice -n 10 "$FFMPEG" -nostdin -hide_banner -v error -y -threads 4 -hwaccel videotoolbox -i "$SRC" \
   -filter_complex "[0:v:0]split=3[p][t][l];[p]scale=960:540:flags=area,format=nv12[pv];[t]fps=1/1:round=up,scale=160:90:flags=area,format=rgb24[tv];[l]fps=12:round=up,scale=320:180:flags=area:out_color_matrix=bt709:out_range=pc,format=gray[lv]" \
   -map "[pv]" -map 0:a:0 -c:v h264_videotoolbox -profile:v high -b:v 3M -g 13 -bf 0 -allow_sw 1 \
     -force_key_frames "expr:eq(mod(n,13),0)" -color_primaries bt709 -color_trc bt709 -colorspace bt709 -color_range tv \

@@ -1,0 +1,225 @@
+diff --git a/fftools/ffmpeg.c b/fftools/ffmpeg.c
+index 186b549..acda8a6 100644
+--- a/fftools/ffmpeg.c
++++ b/fftools/ffmpeg.c
+@@ -86,6 +86,20 @@
+ #include "ffmpeg_utils.h"
+ #include "graph/graphprint.h"
+ 
++/* DIAG (measurement-only, not part of any candidate): CPU time of the calling thread */
++#include <time.h>
++#include <pthread.h>
++static void diag_thread_cpu(const char *kind, const void *obj)
++{
++    struct timespec ts = { 0 };
++    char name[64] = "";
++    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
++    pthread_getname_np(pthread_self(), name, sizeof(name));
++    av_log(NULL, AV_LOG_ERROR, "DIAG cpu kind=%s name=%s obj=%p s=%.4f\n",
++           kind, name[0] ? name : "-", obj, ts.tv_sec + ts.tv_nsec * 1e-9);
++}
++
++
+ const char program_name[] = "ffmpeg";
+ const int program_birth_year = 2000;
+ 
+@@ -1065,6 +1079,15 @@ finish:
+ 
+     sch_free(&sch);
+ 
++    {
++        struct rusage ru = { 0 };
++        getrusage(RUSAGE_SELF, &ru);
++        diag_thread_cpu("main", NULL);
++        av_log(NULL, AV_LOG_ERROR, "DIAG rusage user=%.4f sys=%.4f\n",
++               ru.ru_utime.tv_sec + ru.ru_utime.tv_usec * 1e-6,
++               ru.ru_stime.tv_sec + ru.ru_stime.tv_usec * 1e-6);
++    }
++
+     av_log(NULL, AV_LOG_VERBOSE, "\n");
+     av_log(NULL, AV_LOG_VERBOSE, "Exiting with exit code %d\n", ret);
+ 
+diff --git a/fftools/ffmpeg_sched.c b/fftools/ffmpeg_sched.c
+index e9b57ed..2306902 100644
+--- a/fftools/ffmpeg_sched.c
++++ b/fftools/ffmpeg_sched.c
+@@ -40,6 +40,20 @@
+ #include "libavutil/threadmessage.h"
+ #include "libavutil/time.h"
+ 
++/* DIAG (measurement-only, not part of any candidate): CPU time of the calling thread */
++#include <time.h>
++#include <pthread.h>
++static void diag_thread_cpu(const char *kind, const void *obj)
++{
++    struct timespec ts = { 0 };
++    char name[64] = "";
++    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
++    pthread_getname_np(pthread_self(), name, sizeof(name));
++    av_log(NULL, AV_LOG_ERROR, "DIAG cpu kind=%s name=%s obj=%p s=%.4f\n",
++           kind, name[0] ? name : "-", obj, ts.tv_sec + ts.tv_nsec * 1e-9);
++}
++
++
+ // 100 ms
+ // FIXME: some other value? make this dynamic?
+ #define SCHEDULE_TOLERANCE (100 * 1000)
+@@ -2721,6 +2735,7 @@ static void *task_wrapper(void *arg)
+     int err = 0;
+ 
+     ret = task->func(task->func_arg);
++    diag_thread_cpu("task", task->func_arg);
+     if (ret < 0)
+         av_log(task->func_arg, AV_LOG_ERROR,
+                "Task finished with error: %s\n", av_err2str(ret));
+diff --git a/libavcodec/frame_thread_encoder.c b/libavcodec/frame_thread_encoder.c
+index 6af3db7..df2c40f 100644
+--- a/libavcodec/frame_thread_encoder.c
++++ b/libavcodec/frame_thread_encoder.c
+@@ -34,6 +34,20 @@
+ #include "internal.h"
+ #include "pthread_internal.h"
+ 
++/* DIAG (measurement-only, not part of any candidate): CPU time of the calling thread */
++#include <time.h>
++#include <pthread.h>
++static void diag_thread_cpu(const char *kind, const void *obj)
++{
++    struct timespec ts = { 0 };
++    char name[64] = "";
++    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
++    pthread_getname_np(pthread_self(), name, sizeof(name));
++    av_log(NULL, AV_LOG_ERROR, "DIAG cpu kind=%s name=%s obj=%p s=%.4f\n",
++           kind, name[0] ? name : "-", obj, ts.tv_sec + ts.tv_nsec * 1e-9);
++}
++
++
+ #define MAX_THREADS 64
+ /* There can be as many as MAX_THREADS + 1 outstanding tasks.
+  * An additional + 1 is needed so that one can distinguish
+@@ -113,6 +127,7 @@ static void * attribute_align_arg worker(void *v){
+         pthread_mutex_unlock(&c->finished_task_mutex);
+     }
+ end:
++    diag_thread_cpu("fenc", c);
+     avcodec_free_context(&avctx);
+     return NULL;
+ }
+diff --git a/libavcodec/pthread_frame.c b/libavcodec/pthread_frame.c
+index 5b1d1f5..a2cb4eb 100644
+--- a/libavcodec/pthread_frame.c
++++ b/libavcodec/pthread_frame.c
+@@ -47,6 +47,20 @@
+ #include "libavutil/opt.h"
+ #include "libavutil/thread.h"
+ 
++/* DIAG (measurement-only, not part of any candidate): CPU time of the calling thread */
++#include <time.h>
++#include <pthread.h>
++static void diag_thread_cpu(const char *kind, const void *obj)
++{
++    struct timespec ts = { 0 };
++    char name[64] = "";
++    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
++    pthread_getname_np(pthread_self(), name, sizeof(name));
++    av_log(NULL, AV_LOG_ERROR, "DIAG cpu kind=%s name=%s obj=%p s=%.4f\n",
++           kind, name[0] ? name : "-", obj, ts.tv_sec + ts.tv_nsec * 1e-9);
++}
++
++
+ enum {
+     /// Set when the thread is awaiting a packet.
+     STATE_INPUT_READY,
+@@ -329,6 +343,7 @@ alloc_fail:
+     }
+     pthread_mutex_unlock(&p->mutex);
+ 
++    diag_thread_cpu("frame", p->parent);
+     return NULL;
+ }
+ 
+diff --git a/libavcodec/pthread_slice.c b/libavcodec/pthread_slice.c
+index 69a4316..357cf26 100644
+--- a/libavcodec/pthread_slice.c
++++ b/libavcodec/pthread_slice.c
+@@ -30,6 +30,7 @@
+ 
+ #include "libavutil/attributes.h"
+ #include "libavutil/cpu.h"
++#include "libavutil/log.h"
+ #include "libavutil/macros.h"
+ #include "libavutil/mem.h"
+ #include "libavutil/slicethread.h"
+@@ -140,6 +141,7 @@ av_cold int ff_slice_thread_init(AVCodecContext *avctx)
+     mainfunc = ffcodec(avctx->codec)->caps_internal & FF_CODEC_CAP_SLICE_THREAD_HAS_MF ? &main_function : NULL;
+     thread_count = avpriv_slicethread_create2(&c->thread, avctx, worker_func,
+                                               mainfunc, thread_count);
++    av_log(NULL, AV_LOG_ERROR, "DIAG pool owner=lavc-slice:%s obj=%p threads=%d\n", avctx->codec->name, (void *)c->thread, thread_count);
+     if (thread_count <= 1) {
+         ff_slice_thread_free(avctx);
+         avctx->thread_count = 1;
+diff --git a/libavfilter/pthread.c b/libavfilter/pthread.c
+index 22f4242..4526ba5 100644
+--- a/libavfilter/pthread.c
++++ b/libavfilter/pthread.c
+@@ -24,6 +24,7 @@
+ #include <stddef.h>
+ 
+ #include "libavutil/error.h"
++#include "libavutil/log.h"
+ #include "libavutil/macros.h"
+ #include "libavutil/mem.h"
+ #include "libavutil/slicethread.h"
+@@ -75,6 +76,7 @@ static int thread_execute(AVFilterContext *ctx, avfilter_action_func *func,
+ static int thread_init_internal(ThreadContext *c, int nb_threads)
+ {
+     nb_threads = avpriv_slicethread_create2(&c->thread, c, worker_func, NULL, nb_threads);
++    av_log(NULL, AV_LOG_ERROR, "DIAG pool owner=lavfi-graph obj=%p threads=%d\n", (void *)c->thread, nb_threads);
+     if (nb_threads <= 1)
+         avpriv_slicethread_free(&c->thread);
+     return FFMAX(nb_threads, 1);
+diff --git a/libavutil/slicethread.c b/libavutil/slicethread.c
+index 60f0f8e..8348f85 100644
+--- a/libavutil/slicethread.c
++++ b/libavutil/slicethread.c
+@@ -24,6 +24,20 @@
+ #include "thread.h"
+ #include "avassert.h"
+ 
++/* DIAG (measurement-only, not part of any candidate): CPU time of the calling thread */
++#include <time.h>
++#include <pthread.h>
++static void diag_thread_cpu(const char *kind, const void *obj)
++{
++    struct timespec ts = { 0 };
++    char name[64] = "";
++    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
++    pthread_getname_np(pthread_self(), name, sizeof(name));
++    av_log(NULL, AV_LOG_ERROR, "DIAG cpu kind=%s name=%s obj=%p s=%.4f\n",
++           kind, name[0] ? name : "-", obj, ts.tv_sec + ts.tv_nsec * 1e-9);
++}
++
++
+ #define MAX_AUTO_THREADS 16
+ 
+ #if HAVE_PTHREADS || HAVE_W32THREADS || HAVE_OS2THREADS
+@@ -99,6 +113,7 @@ static void *attribute_align_arg thread_worker(void *v)
+ 
+         if (ctx->finished) {
+             pthread_mutex_unlock(&w->mutex);
++            diag_thread_cpu("slice", ctx);
+             return NULL;
+         }
+ 
+diff --git a/libswscale/graph.c b/libswscale/graph.c
+index 2e977cc..38a5298 100644
+--- a/libswscale/graph.c
++++ b/libswscale/graph.c
+@@ -918,6 +918,7 @@ int ff_sws_graph_init(SwsGraph *graph, SwsContext *ctx, const SwsFormat *dst,
+     } else {
+         ret = avpriv_slicethread_create2(&graph->slicethread, (void *) graph,
+                                          sws_graph_worker, NULL, ctx->threads);
++        av_log(NULL, AV_LOG_ERROR, "DIAG pool owner=sws-graph obj=%p threads=%d\n", (void *)graph->slicethread, ret);
+         if (ret == AVERROR(ENOSYS)) {
+             /* Fall back to single threaded operation */
+             graph->num_threads = 1;
