@@ -1,0 +1,212 @@
+diff --git a/libavcodec/avcodec.h b/libavcodec/avcodec.h
+index bb654ec..8ca64b9 100644
+--- a/libavcodec/avcodec.h
++++ b/libavcodec/avcodec.h
+@@ -2050,6 +2050,42 @@ typedef struct AVHWAccel {
+  */
+ #define AV_HWACCEL_FLAG_UNSAFE_OUTPUT (1 << 3)
+ 
++/**
++ * The decoded pictures do not drive a display in real time (transcoding,
++ * analysis, thumbnails): the hwaccel may run its pipeline at a lower priority
++ * than playback would need.
++ *
++ * VideoToolbox: sets kVTDecompressionPropertyKey_RealTime to false. Without
++ * this flag the system treats the decompression session as real-time playback.
++ * Other hwaccels ignore the flag.
++ */
++#define AV_HWACCEL_FLAG_NON_REALTIME (1 << 4)
++
++/**
++ * Ask the hardware decoder to favour power efficiency over speed, as for work
++ * done in the background. Implies AV_HWACCEL_FLAG_NON_REALTIME.
++ *
++ * VideoToolbox: sets kVTDecompressionPropertyKey_MaximizePowerEfficiency to
++ * true and kVTDecompressionPropertyKey_RealTime to false (the system does not
++ * support both being true). Other hwaccels ignore the flag.
++ */
++#define AV_HWACCEL_FLAG_POWER_EFFICIENT (1 << 5)
++
++/**
++ * Ask the hardware decoder to deliver pictures at half the width and half the
++ * height of the coded video, scaled in the decoder's own output stage.
++ *
++ * Frames output by the decoder then have width / height (and a hw_frames_ctx)
++ * of the reduced size, while AVCodecContext.width / height keep describing
++ * the coded video. Only meant for callers that want a 2:1 reduced picture
++ * anyway: it saves the separate scaling pass and the full-size output surface.
++ *
++ * VideoToolbox: the reduced size is requested through the decompression
++ * session's destination image buffer attributes. Other hwaccels ignore the
++ * flag.
++ */
++#define AV_HWACCEL_FLAG_HALF_SIZE (1 << 6)
++
+ /**
+  * @}
+  */
+diff --git a/libavcodec/options_table.h b/libavcodec/options_table.h
+index 862b450..f0ab3dd 100644
+--- a/libavcodec/options_table.h
++++ b/libavcodec/options_table.h
+@@ -413,6 +413,9 @@ static const AVOption avcodec_options[] = {
+ {"allow_high_depth", "allow to output YUV pixel formats with a different chroma sampling than 4:2:0 and/or other than 8 bits per component", 0, AV_OPT_TYPE_CONST, {.i64 = AV_HWACCEL_FLAG_ALLOW_HIGH_DEPTH }, INT_MIN, INT_MAX, V | D, .unit = "hwaccel_flags"},
+ {"allow_profile_mismatch", "attempt to decode anyway if HW accelerated decoder's supported profiles do not exactly match the stream", 0, AV_OPT_TYPE_CONST, {.i64 = AV_HWACCEL_FLAG_ALLOW_PROFILE_MISMATCH }, INT_MIN, INT_MAX, V | D, .unit = "hwaccel_flags"},
+ {"unsafe_output", "allow potentially unsafe hwaccel frame output that might require special care to process successfully", 0, AV_OPT_TYPE_CONST, {.i64 = AV_HWACCEL_FLAG_UNSAFE_OUTPUT }, INT_MIN, INT_MAX, V | D, .unit = "hwaccel_flags"},
++{"non_realtime", "the decoded pictures do not drive a display in real time: the hwaccel may run at a lower priority", 0, AV_OPT_TYPE_CONST, {.i64 = AV_HWACCEL_FLAG_NON_REALTIME }, INT_MIN, INT_MAX, V | D, .unit = "hwaccel_flags"},
++{"power_efficient", "ask the hardware decoder to favour power efficiency over speed (implies non_realtime)", 0, AV_OPT_TYPE_CONST, {.i64 = AV_HWACCEL_FLAG_POWER_EFFICIENT }, INT_MIN, INT_MAX, V | D, .unit = "hwaccel_flags"},
++{"half_size", "ask the hardware decoder to deliver pictures at half the coded width and height", 0, AV_OPT_TYPE_CONST, {.i64 = AV_HWACCEL_FLAG_HALF_SIZE }, INT_MIN, INT_MAX, V | D, .unit = "hwaccel_flags"},
+ {"extra_hw_frames", "Number of extra hardware frames to allocate for the user", OFFSET(extra_hw_frames), AV_OPT_TYPE_INT, { .i64 = -1 }, -1, INT_MAX, V|D },
+ {"discard_damaged_percentage", "Percentage of damaged samples to discard a frame", OFFSET(discard_damaged_percentage), AV_OPT_TYPE_INT, {.i64 = 95 }, 0, 100, V|D },
+ {"side_data_prefer_packet", "Comma-separated list of side data types for which user-supplied (container) data is preferred over coded bytestream",
+diff --git a/libavcodec/videotoolbox.c b/libavcodec/videotoolbox.c
+index 8df8a32..7ceb25c 100644
+--- a/libavcodec/videotoolbox.c
++++ b/libavcodec/videotoolbox.c
+@@ -134,6 +134,14 @@ static int videotoolbox_postproc_frame(void *avctx, AVFrame *frame)
+     frame->crop_top = 0;
+     frame->crop_bottom = 0;
+ 
++    if (((AVCodecContext *)avctx)->hwaccel_flags & AV_HWACCEL_FLAG_HALF_SIZE) {
++        /* The session was asked for reduced-size buffers (see
++         * videotoolbox_start()): the frame describes what was delivered, not
++         * the coded size the generic code filled in. */
++        frame->width  = CVPixelBufferGetWidth(ref->pixbuf);
++        frame->height = CVPixelBufferGetHeight(ref->pixbuf);
++    }
++
+     if ((ret = av_vt_pixbuf_set_attachments(avctx, ref->pixbuf, frame)) < 0)
+         return ret;
+ 
+@@ -904,6 +912,47 @@ static CFDictionaryRef videotoolbox_decoder_config_create(CMVideoCodecType codec
+     return config_info;
+ }
+ 
++/**
++ * Tell VideoToolbox what kind of client this decompression session serves.
++ *
++ * A session on which nothing is set is treated by the system as real-time
++ * playback (see kVTDecompressionPropertyKey_RealTime in
++ * VTDecompressionProperties.h). A caller that transcodes or analyses can say
++ * so with AV_HWACCEL_FLAG_NON_REALTIME, and can ask for the power-efficient
++ * mode with AV_HWACCEL_FLAG_POWER_EFFICIENT. Without either flag nothing is
++ * set and the behaviour is unchanged. A decoder that does not support a
++ * property keeps working; the refusal is only logged.
++ */
++static void videotoolbox_set_session_hints(AVCodecContext *avctx,
++                                           VTDecompressionSessionRef session)
++{
++    OSStatus status;
++
++    if (!(avctx->hwaccel_flags & (AV_HWACCEL_FLAG_NON_REALTIME |
++                                  AV_HWACCEL_FLAG_POWER_EFFICIENT)))
++        return;
++
++    status = VTSessionSetProperty(session,
++                                  kVTDecompressionPropertyKey_RealTime,
++                                  kCFBooleanFalse);
++    av_log(avctx, AV_LOG_VERBOSE,
++           "VideoToolbox decoder: RealTime=false %s (%d)\n",
++           status == noErr ? "set" : "not accepted", (int)status);
++
++    if (avctx->hwaccel_flags & AV_HWACCEL_FLAG_POWER_EFFICIENT) {
++#if AV_HAS_BUILTIN(__builtin_available)
++        if (__builtin_available(macOS 10.14, iOS 8.0, tvOS 10.2, *)) {
++            status = VTSessionSetProperty(session,
++                                          kVTDecompressionPropertyKey_MaximizePowerEfficiency,
++                                          kCFBooleanTrue);
++            av_log(avctx, AV_LOG_VERBOSE,
++                   "VideoToolbox decoder: MaximizePowerEfficiency=true %s (%d)\n",
++                   status == noErr ? "set" : "not accepted", (int)status);
++        }
++#endif
++    }
++}
++
+ static int videotoolbox_start(AVCodecContext *avctx)
+ {
+     AVVideotoolboxContext *videotoolbox = videotoolbox_get_context(avctx);
+@@ -911,6 +960,7 @@ static int videotoolbox_start(AVCodecContext *avctx)
+     VTDecompressionOutputCallbackRecord decoder_cb;
+     CFDictionaryRef decoder_spec;
+     CFDictionaryRef buf_attr;
++    int out_width, out_height;
+ 
+     if (!videotoolbox) {
+         av_log(avctx, AV_LOG_ERROR, "hwaccel context is not set\n");
+@@ -997,8 +1047,21 @@ static int videotoolbox_start(AVCodecContext *avctx)
+         return -1;
+     }
+ 
+-    buf_attr = videotoolbox_buffer_attributes_create(avctx->width,
+-                                                     avctx->height,
++    out_width  = avctx->width;
++    out_height = avctx->height;
++    if (avctx->hwaccel_flags & AV_HWACCEL_FLAG_HALF_SIZE) {
++        /* Half of the coded size, rounded up to even values (the output is
++         * 4:2:0 or 4:2:2). VideoToolbox scales in the stage that writes the
++         * output buffers, so no full-size buffer is produced at all. */
++        out_width  = FFALIGN((avctx->width  + 1) / 2, 2);
++        out_height = FFALIGN((avctx->height + 1) / 2, 2);
++        av_log(avctx, AV_LOG_VERBOSE,
++               "VideoToolbox decoder: asking for %dx%d output instead of %dx%d\n",
++               out_width, out_height, avctx->width, avctx->height);
++    }
++
++    buf_attr = videotoolbox_buffer_attributes_create(out_width,
++                                                     out_height,
+                                                      videotoolbox->cv_pix_fmt_type);
+ 
+     decoder_cb.decompressionOutputCallback = videotoolbox_decoder_callback;
+@@ -1033,6 +1096,7 @@ static int videotoolbox_start(AVCodecContext *avctx)
+         av_log(avctx, AV_LOG_VERBOSE, "VideoToolbox reported invalid data.\n");
+         return AVERROR_INVALIDDATA;
+     case 0:
++        videotoolbox_set_session_hints(avctx, videotoolbox->session);
+         return 0;
+     default:
+         av_log(avctx, AV_LOG_VERBOSE, "Unknown VideoToolbox session creation error %d\n", (int)status);
+diff --git a/libavfilter/vf_scale_vt.c b/libavfilter/vf_scale_vt.c
+index 0ff4904..9482ff9 100644
+--- a/libavfilter/vf_scale_vt.c
++++ b/libavfilter/vf_scale_vt.c
+@@ -44,6 +44,8 @@ typedef struct ScaleVtContext {
+     char *colour_primaries_string;
+     char *colour_transfer_string;
+     char *colour_matrix_string;
++
++    int realtime; ///< -1: say nothing (the system default), 0: background work, 1: real-time work
+ } ScaleVtContext;
+ 
+ static av_cold int scale_vt_init(AVFilterContext *avctx)
+@@ -111,6 +113,21 @@ static av_cold int scale_vt_init(AVFilterContext *avctx)
+ 
+     VTSessionSetProperty(s->transfer, kVTPixelTransferPropertyKey_ScalingMode, kVTScalingMode_CropSourceToCleanAperture);
+ 
++    if (s->realtime >= 0) {
++#if AV_HAS_BUILTIN(__builtin_available)
++        if (__builtin_available(macOS 10.15, iOS 13.0, tvOS 13.0, *)) {
++            /* A transfer session that is told it is real-time may be given
++             * precedence over other work; one that is told it is not may be
++             * run as background work. Left unset, the system decides. */
++            ret = VTSessionSetProperty(s->transfer, kVTPixelTransferPropertyKey_RealTime,
++                                       s->realtime ? kCFBooleanTrue : kCFBooleanFalse);
++            av_log(avctx, AV_LOG_VERBOSE, "transfer session: RealTime=%s %s (%d)\n",
++                   s->realtime ? "true" : "false",
++                   ret == noErr ? "set" : "not accepted", ret);
++        }
++#endif
++    }
++
+     return 0;
+ }
+ 
+@@ -302,6 +319,8 @@ static const AVOption scale_vt_options[] = {
+             OFFSET(colour_primaries_string), AV_OPT_TYPE_STRING, { .str = NULL }, .flags = FLAGS },
+     { "color_transfer", "Output colour transfer characteristics",
+             OFFSET(colour_transfer_string),  AV_OPT_TYPE_STRING, { .str = NULL }, .flags = FLAGS },
++    { "realtime", "Hint that the transfer is (1) or is not (0) part of a real-time operation; -1 leaves it to the system",
++            OFFSET(realtime), AV_OPT_TYPE_BOOL, { .i64 = -1 }, -1, 1, .flags = FLAGS },
+     { NULL },
+ };
+ 

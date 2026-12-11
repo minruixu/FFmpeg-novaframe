@@ -1,0 +1,101 @@
+diff --git a/fftools/cmdutils.c b/fftools/cmdutils.c
+index 116988e..d49107d 100644
+--- a/fftools/cmdutils.c
++++ b/fftools/cmdutils.c
+@@ -50,6 +50,15 @@
+ #include <windows.h>
+ #include "compat/w32dlfcn.h"
+ #endif
++#ifdef __APPLE__
++#include <crt_externs.h>
++#include <limits.h>
++#include <mach-o/dyld.h>
++#include <mach/mach.h>
++#include <mach/task_policy.h>
++#include <sys/resource.h>
++#include <unistd.h>
++#endif
+ 
+ AVDictionary *sws_dict;
+ AVDictionary *swr_opts;
+@@ -70,6 +79,72 @@ void log_callback_help(void *ptr, int level, const char *fmt, va_list vl)
+     vfprintf(stdout, fmt, vl);
+ }
+ 
++/*
++ * ffmpeg-nova: scheduling class of the whole process on macOS.
++ *
++ * Upstream FFmpeg sets no priority or QoS, so macOS schedules its threads (and those of libx264) as
++ * default-class work: on the fastest cores at the highest clock. This fork is built to do the same work with
++ * less heat, and a longer run time is acceptable, so the tools put their own process into a more efficient
++ * scheduling class before any thread is created. The class applies to every thread of the process, including
++ * threads created by external libraries.
++ *
++ * THIS IS A CHANGED DEFAULT: every caller of the fftools of this fork gets it. The environment variable
++ * FFNOVA_SCHED selects the class:
++ *   background  the process enters the Darwin background state (what `taskpolicy -b` does): lowest CPU
++ *               scheduling band, and lower priority for its disk and network I/O;
++ *   tier5       only the task's throughput and latency QoS tiers are set to the lowest tier (what
++ *               `taskpolicy -t 5 -l 5` does); I/O priority is untouched;
++ *   nice        the nice value of the process is raised to 20, nothing else;
++ *   utility     the process runs under a QoS clamp of "utility". The public SDK has no call that sets a
++ *               clamp from inside a process, so the tool executes itself once more through
++ *               /usr/sbin/taskpolicy -c utility (FFNOVA_SCHED_APPLIED marks the second run);
++ *   default     nothing is changed (upstream behaviour), for callers that wait interactively for the result.
++ */
++#define NOVA_SCHED_DEFAULT "background"
++
++static void nova_sched_init(void)
++{
++#ifdef __APPLE__
++    const char *mode = getenv("FFNOVA_SCHED");
++
++    if (!mode || !*mode)
++        mode = NOVA_SCHED_DEFAULT;
++
++    if (!strcmp(mode, "background")) {
++        setpriority(PRIO_DARWIN_PROCESS, 0, PRIO_DARWIN_BG);
++    } else if (!strcmp(mode, "tier5")) {
++        struct task_qos_policy qos = {
++            .task_latency_qos_tier    = LATENCY_QOS_TIER_5,
++            .task_throughput_qos_tier = THROUGHPUT_QOS_TIER_5,
++        };
++        task_policy_set(mach_task_self(), TASK_OVERRIDE_QOS_POLICY,
++                        (task_policy_t)&qos, TASK_QOS_POLICY_COUNT);
++    } else if (!strcmp(mode, "nice")) {
++        setpriority(PRIO_PROCESS, 0, 20);
++    } else if (!strcmp(mode, "utility") && !getenv("FFNOVA_SCHED_APPLIED")) {
++        char path[PATH_MAX];
++        uint32_t size = sizeof(path);
++        const int argc = *_NSGetArgc();
++        char **argv    = *_NSGetArgv();
++        char **nargv   = av_calloc(argc + 4, sizeof(*nargv));
++
++        if (nargv && argc > 0 && !_NSGetExecutablePath(path, &size)) {
++            nargv[0] = (char *)"taskpolicy";
++            nargv[1] = (char *)"-c";
++            nargv[2] = (char *)"utility";
++            nargv[3] = path;
++            /* the arguments after argv[0], and the terminating NULL */
++            memcpy(nargv + 4, argv + 1, argc * sizeof(*argv));
++            setenv("FFNOVA_SCHED_APPLIED", "1", 1);
++            execv("/usr/sbin/taskpolicy", nargv);
++            /* could not execute it: go on without the clamp */
++            unsetenv("FFNOVA_SCHED_APPLIED");
++        }
++        av_free(nargv);
++    }
++#endif
++}
++
+ void init_dynload(void)
+ {
+ #if HAVE_SETDLLDIRECTORY && defined(_WIN32)
+@@ -77,6 +152,7 @@ void init_dynload(void)
+      * current working directory from the DLL search path as a security pre-caution. */
+     SetDllDirectory("");
+ #endif
++    nova_sched_init();
+ }
+ 
+ int parse_number(const char *context, const char *numstr, enum OptionType type,

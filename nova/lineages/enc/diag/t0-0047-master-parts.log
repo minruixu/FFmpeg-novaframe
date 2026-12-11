@@ -1,0 +1,75 @@
+
+== part 1: wav -> aac 320k only
+  Stream #0:0 -> #0:0 (pcm_s24le (native) -> aac (native))
+  Stream #0:0: Audio: aac (LC), 48000 Hz, stereo, fltp, 320 kb/s
+      encoder         : Lavc63.24.100 aac
+bench: utime=0.010s stime=0.001s rtime=0.010s
+bench: maxrss=15745024KiB
+[aac @ 0x7581050a80] Qavg: 0.199  Tr: 2.0%  TNS(L): 0.0%  TNS(S): 0.0%  M/S: 42.2%  I/S: 0.9%  PNS: 0.0%
+== part 2: jpeg decode only (no conversion)
+frame=   25 fps=0.0 q=-0.0 Lsize=N/A time=00:00:01.00 bitrate=N/A speed=6.51x elapsed=0:00:00.15    
+bench: utime=0.153s stime=0.003s rtime=0.154s
+bench: maxrss=28491776KiB
+== part 3: jpeg decode + the bt601->bt709 conversion of the real command (4 filter threads)
+  Stream #0:0: Video: mjpeg (Baseline), yuvj420p(pc, bt470bg/unknown/unknown), 1920x1080 [SAR 1:1 DAR 16:9], 25 fps, 25 tbr, 25 tbn
+  Stream #0:0 -> #0:0 (mjpeg (native) -> wrapped_avframe (native))
+[swscaler @ 0x7c8a3e0000] deprecated pixel format used, make sure you did set range correctly
+  Stream #0:0: Video: wrapped_avframe, yuv420p(pc, bt709/unknown/unknown, progressive), 1920x1080 [SAR 1:1 DAR 16:9], q=2-31, 200 kb/s, 25 fps, 25 tbn
+frame=   25 fps=0.0 q=-0.0 Lsize=N/A time=00:00:01.00 bitrate=N/A speed=6.24x elapsed=0:00:00.16    
+bench: utime=0.215s stime=0.004s rtime=0.160s
+bench: maxrss=42090496KiB
+== part 4: the starting design's command, x264 summary on
+Input #0, image2, from 'LAB/data/inputs/micro/master/in/frames/f%05d.jpg':
+  Duration: 00:00:01.00, start: 0.000000, bitrate: N/A
+  Stream #0:0: Video: mjpeg (Baseline), yuvj420p(pc, bt470bg/unknown/unknown), 1920x1080 [SAR 1:1 DAR 16:9], 25 fps, 25 tbr, 25 tbn
+Input #1, wav, from 'LAB/data/inputs/micro/master/in/mix.wav':
+  Metadata:
+    encoder         : Lavf63.1.102
+  Duration: 00:00:01.02, bitrate: 2304 kb/s
+  Stream #1:0: Audio: pcm_s24le ([1][0][0][0] / 0x0001), 48000 Hz, stereo, s32 (24 bit), 2304 kb/s
+Stream mapping:
+  Stream #0:0 -> #0:0 (mjpeg (native) -> h264 (libx264))
+  Stream #1:0 -> #0:1 (pcm_s24le (native) -> aac (native))
+Press [q] to stop, [?] for help
+[swscaler @ 0x75683d0000] deprecated pixel format used, make sure you did set range correctly
+[libx264 @ 0x7568c1d180] using SAR=1/1
+[libx264 @ 0x7568c1d180] using cpu capabilities: ARMv8 NEON DotProd I8MM
+[libx264 @ 0x7568c1d180] profile High, level 5.0, 4:2:0, 8-bit
+[libx264 @ 0x7568c1d180] 264 - core 165 - H.264/MPEG-4 AVC codec - Copyleft 2003-2025 - http://www.videolan.org/x264.html - options: cabac=1 ref=5 deblock=1:0:0 analyse=0x3:0x113 me=hex subme=8 psy=1 psy_rd=1.00:0.00 mixed_ref=1 me_range=16 chroma_me=1 trellis=2 8x8dct=1 cqm=0 deadzone=21,11 fast_pskip=1 chroma_qp_offset=-2 threads=4 lookahead_threads=1 sliced_threads=0 nr=0 decimate=1 interlaced=0 bluray_compat=0 constrained_intra=0 bframes=3 b_pyramid=2 b_adapt=1 b_bias=0 direct=3 weightb=1 open_gop=0 weightp=2 keyint=250 keyint_min=25 scenecut=40 intra_refresh=0 rc_lookahead=50 rc=crf mbtree=1 crf=15.0 qcomp=0.60 qpmin=0 qpmax=69 qpstep=4 ip_ratio=1.40 aq=1:1.00
+Output #0, mp4, to 'LAB/data/runs/t0-0047-enc/work/master-t0/out/master.mp4':
+  Metadata:
+    encoder         : Lavf63.16.100
+  Stream #0:0: Video: h264 (avc1 / 0x31637661), yuv420p(pc, bt709/unknown/unknown, progressive), 1920x1080 [SAR 1:1 DAR 16:9], q=2-31, 25 fps, 12800 tbn
+    Metadata:
+      encoder         : Lavc63.24.100 libx264
+    Side data:
+      ICC Profile: (456 bytes)
+      CPB properties: bitrate max/min/avg: 0/0/0 buffer size: 0 vbv_delay: N/A
+  Stream #0:1: Audio: aac (LC) (mp4a / 0x6134706D), 48000 Hz, stereo, fltp, 320 kb/s
+    Metadata:
+      encoder         : Lavc63.24.100 aac
+[mp4 @ 0x756901c500] Starting second pass: moving the moov atom to the beginning of the file
+[out#0/mp4 @ 0x7568c20300] video:4938KiB audio:38KiB subtitle:0KiB other streams:0KiB global headers:0KiB muxing overhead: 0.052321%
+frame=   25 fps=9.7 q=-1.0 Lsize=    4979KiB time=00:00:00.98 bitrate=41560.7kbits/s speed=0.382x elapsed=0:00:02.56    
+bench: utime=6.524s stime=0.034s rtime=2.568s
+bench: maxrss=310542336KiB
+[libx264 @ 0x7568c1d180] frame I:1     Avg QP:15.91  size:444464
+[libx264 @ 0x7568c1d180] frame P:6     Avg QP:16.92  size:278198
+[libx264 @ 0x7568c1d180] frame B:18    Avg QP:17.90  size:163441
+[libx264 @ 0x7568c1d180] consecutive B-frames:  4.0%  0.0%  0.0% 96.0%
+[libx264 @ 0x7568c1d180] mb I  I16..4:  0.3% 85.5% 14.2%
+[libx264 @ 0x7568c1d180] mb P  I16..4:  0.0% 50.3%  0.6%  P16..4: 19.7% 18.4% 10.4%  0.0%  0.0%    skip: 0.6%
+[libx264 @ 0x7568c1d180] mb B  I16..4:  0.0% 30.4%  0.0%  B16..8: 27.8% 10.4%  4.6%  direct:11.3%  skip:15.5%  L0:49.3% L1:33.5% BI:17.2%
+[libx264 @ 0x7568c1d180] 8x8 transform intra:98.0% inter:76.7%
+[libx264 @ 0x7568c1d180] direct mvs  spatial:88.9% temporal:11.1%
+[libx264 @ 0x7568c1d180] coded y,uvDC,uvAC intra: 99.6% 59.3% 38.1% inter: 55.5% 31.3% 15.2%
+[libx264 @ 0x7568c1d180] i16 v,h,dc,p: 70% 16%  0% 14%
+[libx264 @ 0x7568c1d180] i8 v,h,dc,ddl,ddr,vr,hd,vl,hu:  9%  8% 46%  6%  6%  6%  6%  6%  7%
+[libx264 @ 0x7568c1d180] i4 v,h,dc,ddl,ddr,vr,hd,vl,hu: 23%  8%  3% 11% 13% 13% 10% 11%  9%
+[libx264 @ 0x7568c1d180] i8c dc,h,v,p: 59% 18% 18%  4%
+[libx264 @ 0x7568c1d180] Weighted P-Frames: Y:33.3% UV:33.3%
+[libx264 @ 0x7568c1d180] ref P L0: 44.8% 15.6% 20.8%  9.9%  6.8%  2.1%
+[libx264 @ 0x7568c1d180] ref B L0: 57.7% 28.6% 10.9%  2.8%
+[libx264 @ 0x7568c1d180] ref B L1: 88.3% 11.7%
+[libx264 @ 0x7568c1d180] kb/s:40444.63
+[aac @ 0x7568c1dc00] Qavg: 0.202  Tr: 2.1%  TNS(L): 1.1%  TNS(S): 0.0%  M/S: 42.7%  I/S: 0.1%  PNS: 0.0%
