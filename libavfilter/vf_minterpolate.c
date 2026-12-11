@@ -19,12 +19,14 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#include "config.h"
 #include "motion_estimation.h"
 #include "libavcodec/mathops.h"
 #include "libavutil/common.h"
 #include "libavutil/mem.h"
 #include "libavutil/opt.h"
 #include "libavutil/pixdesc.h"
+#include "libavutil/pixelutils.h"
 #include "libavutil/time.h"
 #include "avfilter.h"
 #include "filters.h"
@@ -332,9 +334,17 @@ static uint64_t get_sad_ob(AVMotionEstContext *me_ctx, int x, int y, int x_mv, i
     x_mv = av_clip(x_mv, x_min, x_max);
     y_mv = av_clip(y_mv, y_min, y_max);
 
-    for (j = -me_ctx->mb_size / 2; j < me_ctx->mb_size * 3 / 2; j++)
-        for (i = -me_ctx->mb_size / 2; i < me_ctx->mb_size * 3 / 2; i++)
-            sad += FFABS(data_ref[x_mv + i + (y_mv + j) * linesize_ref] - data_cur[x + i + (y + j) * linesize_cur]);
+    if (me_ctx->sad_ob) {
+        /* the same sum over the same window (2 * mb_size squared, starting
+         * mb_size / 2 left of and above the block), by the SIMD routine */
+        const int off = me_ctx->mb_size / 2;
+        sad = me_ctx->sad_ob(data_ref + (x_mv - off) + (y_mv - off) * linesize_ref, linesize_ref,
+                             data_cur + (x    - off) + (y    - off) * linesize_cur, linesize_cur);
+    } else {
+        for (j = -me_ctx->mb_size / 2; j < me_ctx->mb_size * 3 / 2; j++)
+            for (i = -me_ctx->mb_size / 2; i < me_ctx->mb_size * 3 / 2; i++)
+                sad += FFABS(data_ref[x_mv + i + (y_mv + j) * linesize_ref] - data_cur[x + i + (y + j) * linesize_cur]);
+    }
 
     return sad + (FFABS(mv_x - me_ctx->pred_x) + FFABS(mv_y - me_ctx->pred_y)) * COST_PRED_SCALE;
 }
@@ -378,8 +388,15 @@ static int config_input(AVFilterLink *inlink)
                            width, height, 0, (mi_ctx->b_width - 1) << mi_ctx->log2_mb_size,
                            0, (mi_ctx->b_height - 1) << mi_ctx->log2_mb_size);
 
-        if (mi_ctx->me_mode == ME_MODE_BIDIR)
+        if (mi_ctx->me_mode == ME_MODE_BIDIR) {
             me_ctx->get_cost = &get_sad_ob;
+#if CONFIG_PIXELUTILS
+            /* SAD over the overlapped window of a block, 2 * mb_size squared;
+             * NULL (no routine of that size) keeps the C loop */
+            me_ctx->sad_ob = av_pixelutils_get_sad_fn(mi_ctx->log2_mb_size + 1,
+                                                      mi_ctx->log2_mb_size + 1, 0, inlink->dst);
+#endif
+        }
         else if (mi_ctx->me_mode == ME_MODE_BILAT)
             me_ctx->get_cost = &get_sbad_ob;
 
