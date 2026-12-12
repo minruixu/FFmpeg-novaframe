@@ -26,7 +26,23 @@
 #    5-frame decoder buffer as before, so the published file keeps its level; it does not change
 #    how many frames are searched. (Without it the file would be level 4.0, which more devices
 #    accept; that is a choice for the owner, not made here.)
+#
+# The "cool" profile (NV_PROFILE=cool: the job may take 6 times the starting design's run time
+# instead of 3; lineage cool, journal 001). The same encode - same preset, bitrate control,
+# hardware decode of the input, x264 thread count - with the whole process under the
+# "background" class instead of "utility". All threads then run on one Performance cluster
+# (six cores) at its lowest clock, about 1.5 GHz: the machine draws 3-4 W above idle instead of
+# about 50 W, for roughly 3.6 times the starting design's run time on a 5 s master. The normal
+# profile cannot use this only because of its 3x time limit. This branch is complete in itself
+# and does not depend on the normal command below.
 set -eu
+if [ "${NV_PROFILE:-normal}" = cool ]; then
+  exec nice -n 10 taskpolicy -c background "$FFMPEG" -v error -y -threads 4 -hwaccel videotoolbox -i "$SRC" \
+    -vf "scale=-2:'min(1080,ih)'" \
+    -c:v libx264 -preset medium -x264-params dpb-size=5 -profile:v high -pix_fmt yuv420p \
+    -b:v 7M -maxrate 8M -bufsize 16M \
+    -movflags +faststart -c:a aac -b:a 192k "$NV_OUT/web.mp4"
+fi
 exec nice -n 10 taskpolicy -c utility "$FFMPEG" -v error -y -threads 4 -hwaccel videotoolbox -i "$SRC" -vf "scale=-2:'min(1080,ih)'" \
   -c:v libx264 -preset medium -x264-params dpb-size=5 -profile:v high -pix_fmt yuv420p -b:v 7M -maxrate 8M -bufsize 16M \
   -movflags +faststart -c:a aac -b:a 192k "$NV_OUT/web.mp4"
