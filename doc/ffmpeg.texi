@@ -1473,7 +1473,8 @@ the state the caller started the process in, in alternating slices of a few tent
 of a second. In the background state every thread of the process, including the
 threads of external encoder libraries, runs on one cluster of efficiency-tier cores
 at its lowest clock: the same work needs a fraction of the energy and several times
-the time. No work is skipped and the output is not affected. @code{100} keeps the
+the time. No work is skipped and the output is not affected. In that state macOS
+also throttles the disk and network I/O of the process. @code{100} keeps the
 process in the background state for the whole run. The default is @code{0}: the
 scheduling state is left to the caller. The option does nothing when the caller
 has already put the process into the background state.
@@ -1481,7 +1482,10 @@ Do not combine it with a QoS clamp on the process (@code{taskpolicy -c}).
 
 @item -bg_period @var{ms} (@emph{global})
 Length in milliseconds of one background slice plus one foreground slice of
-@option{-bg_share}. Default is 400.
+@option{-bg_share}. Default is 400; values below 20 are treated as 20. A slice
+that ends in the background state can be 50 to 85 ms longer than planned, because
+timers of a process in that state fire late; the foreground slice that follows is
+sized from the background slice as it really was, so the share is kept.
 
 @item -print_graphs (@emph{global})
 Prints execution graph details to stderr in the format set via -print_graphs_format.

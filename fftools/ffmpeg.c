@@ -910,10 +910,23 @@ static int check_keyboard_interaction(int64_t cur_time)
  * made to wait and no work is skipped; only where and at which clock the work runs
  * changes, so the output is what the same command produces without the option.
  *
+ * The background state is more than a CPU setting: macOS also throttles the disk and
+ * network I/O of a process in it (setpriority(2), PRIO_DARWIN_BG), as it does for a process
+ * started with `taskpolicy -b`. A job that is limited by reading or writing rather than by
+ * computing loses more time than its share suggests.
+ *
  * The main thread does the switching from the loop it already runs to print progress.
  *
  * -bg_period <ms>: nominal length of one background slice plus one foreground slice
- * (default 400).
+ * (default 400). Neither number below is tuned to an input; both follow from how the machine
+ * behaves:
+ *   400  long against the two delays that blur a slice - a cluster needs about 20 ms to go
+ *        from its lowest to its highest clock, and the timer that ends a background slice
+ *        fires 50 to 85 ms late - and short enough that a job of a few seconds still gets
+ *        its share. Shorter periods (100 and 50 ms) were tried once; every measurement of
+ *        them was disturbed by other processes, so nothing is known about them yet.
+ *   20   lower bound of the period: below the clusters' ramp-up time a foreground slice
+ *        would end before the cores it was meant to use have reached their clock.
  *
  * Not to be combined with a QoS clamp on the process (taskpolicy -c utility): measured, a
  * clamped process that enters the background state while it runs keeps both efficiency
@@ -991,9 +1004,13 @@ static void bg_share_tick(BgShare *bs, int64_t now)
          * share is the thing to keep. */
         int64_t bg_len = now - bs->slice_start;
         bg_share_state(bs, 0);
+        if (!bs->share)     /* the switch failed: the option is out of use from here on */
+            return;
         bs->slice_end = now + bg_len * (100 - bs->share) / bs->share;
     } else {
         bg_share_state(bs, 1);
+        if (!bs->share)
+            return;
         bs->slice_end = now + bg_share_bg_slice(bs);
     }
     bs->slice_start = now;

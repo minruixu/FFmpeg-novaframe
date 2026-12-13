@@ -816,7 +816,13 @@ static CMVideoFormatDescriptionRef videotoolbox_format_desc_create(CMVideoCodecT
  * run t0-0180-vt). It is therefore only asked for on the legacy
  * hwaccel_context API, whose callers may predate anything but OpenGL; callers
  * of the hw_device_ctx / hw_frames_ctx API get the decoder's buffers. Those are
- * the decoder's output pictures: they are to be read, not written to.
+ * the decoder's output pictures: they are to be read, not written to. FFmpeg's
+ * own consumers only read them (the copy back to memory, hwdownload, scale_vt,
+ * transpose_vt, the VideoToolbox encoders). The one way to write into them from
+ * a filter graph is hwmap in its default mode, which maps for reading and
+ * writing: a graph that maps a decoded picture and then modifies it in place
+ * (rather than mapping with mode=read) would alter a picture the decoder may
+ * still use as a reference.
  */
 static CFDictionaryRef videotoolbox_buffer_attributes_create(int width,
                                                              int height,

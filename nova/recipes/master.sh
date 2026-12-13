@@ -18,7 +18,8 @@
 #    only 2.9 of the six cores were busy and the run took 3.6 times as long as the starting
 #    design (the limit is 3); with 9 threads 5 cores are busy; 12 threads brought nothing more.
 #
-# 3. -preset veryfast (was slow) with three x264 settings kept at the value "slow" and "fast" use
+# 3. -preset veryfast (was slow) with three rate allocation settings put back to the values
+#    the previous recipe ("fast") had
 #    An x264 preset bundles two kinds of settings. Analysis effort (sub-pixel search, RD mode
 #    decision, number of reference frames) decides how small the stream gets at a given quality
 #    and costs the CPU time. Rate allocation decides which quantiser each block gets in crf
@@ -27,17 +28,25 @@
 #    has x264's look-ahead is used for it, and the three rate allocation settings that the
 #    faster presets change along the way are put back:
 #      chroma-qp-offset=-2  x264 lowers the chroma quantiser by 2 whenever its psy-RD is active,
-#                           which is only from "fast" upwards; without it chroma PSNR is 1.1 dB
-#                           lower.
-#      rc-lookahead=30      "veryfast" looks 10 frames ahead; the distance decides how far
-#                           macroblock-tree lowers the quantiser of blocks that later frames
-#                           reference.
-#      trellis=1            without trellis quantisation x264 uses a dead zone that drops more
-#                           small coefficients: 6 % fewer bits and 0.3 dB less luma PSNR.
+#                           which is only from "fast" upwards ("slow" and "fast" both had it);
+#                           without it chroma PSNR is 1.1 dB lower.
+#      rc-lookahead=30      the value of "fast" ("slow" looks 50 frames ahead, "veryfast" 10);
+#                           the distance decides how far macroblock-tree lowers the quantiser
+#                           of blocks that later frames reference.
+#      trellis=1            the value of "fast" ("slow" uses 2, "veryfast" none); without
+#                           trellis quantisation x264 uses a dead zone that drops more small
+#                           coefficients: 6 % fewer bits and 0.3 dB less luma PSNR.
 #    Measured on the 5 s test input against "slow" (the starting design): 0.24 of the CPU time,
 #    file size +2.7 %, VMAF -0.11, 5th percentile -0.28, luma PSNR +0.01 dB, chroma PSNR -0.06
 #    and -0.08 dB. Against the previous recipe ("fast"): 0.57 of the CPU time and about half
 #    the energy.
+#    What this gives up, and what the readings cannot show: at veryfast's sub-pixel level
+#    (subme 2) x264 chooses block modes without rate-distortion optimisation, and its
+#    psycho-visual term (psy-rd, which prefers keeping texture and grain over a better PSNR)
+#    is not in effect, although the stream's parameter list still prints it. VMAF and PSNR do
+#    not measure that term. Nobody has compared the pictures by eye. The previous recipe keeps
+#    both and differs in this one place:
+#      -preset fast -x264-params dpb-size=5
 #    -x264-params dpb-size=5: "veryfast" searches 1 reference frame where "slow" searched 5, and
 #    x264 derives the stream's level from the decoder buffer that implies: it would signal level
 #    4.0 (ceiling 25 Mbit/s, below this master's bitrate) instead of the starting design's 5.0.
