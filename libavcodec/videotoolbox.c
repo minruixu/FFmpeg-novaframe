@@ -757,13 +757,20 @@ static OSStatus videotoolbox_session_decode_frame(AVCodecContext *avctx)
     if (!sample_buf)
         return -1;
 
+    /* decodeFlags is 0: neither kVTDecodeFrame_EnableAsynchronousDecompression
+     * nor kVTDecodeFrame_EnableTemporalProcessing. VideoToolbox documents that
+     * in this case "the decompression shall complete and your output callback
+     * function will be called before VTDecompressionSessionDecodeFrame returns"
+     * (VTDecompressionSession.h). There is therefore no asynchronous or delayed
+     * frame to wait for afterwards, and no call to
+     * VTDecompressionSessionWaitForAsynchronousFrames() here: with the hardware
+     * decoders, which run in a helper process of the system, that call was one
+     * more synchronous message round trip to the helper for every frame. */
     status = VTDecompressionSessionDecodeFrame(videotoolbox->session,
                                                sample_buf,
                                                0,       // decodeFlags
                                                NULL,    // sourceFrameRefCon
                                                0);      // infoFlagsOut
-    if (status == noErr)
-        status = VTDecompressionSessionWaitForAsynchronousFrames(videotoolbox->session);
 
     CFRelease(sample_buf);
 
