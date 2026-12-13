@@ -47,12 +47,28 @@ web 用 `medium` + 硬解 + utility。
   above_J 的 ±% 是 39，变体之间只能用 cpu_s、wall、tree_cpu_j 比较。
 - 素材是带颗粒的实拍画面加字幕条（不是纯图形动画）。
 
-## 5. 未解决的问题和下一步候选假设
+## 5. 进行中的三个迭代（都还没有定论；机器不安静，测量被评估器按住）
 
-1. web：在 utility 与 background 之间按时间分配（FFmpeg 里一个默认关闭的选项），用 3 倍时间上限里的余量换能量。
-   线性模型：75 % 的时间在 background → web 约 0.37、用时约 1.8 倍。
-2. master：比 `fast` 更快的档位，并把两个副作用补回去（色度 QP 偏移、码率）。background 下 above_J ≈ 0.6 J × cpu_s。
-3. web：`medium` → `fast` 的四个差别（ref、subme、weightp、lookahead）里哪一个带来 enc 测到的 −0.6 VMAF；
-   运动搜索占 62 %，ref 3 → 2 若不掉画质可省约一成。
-4. 两个 background 进程会不会落到两个 P 簇（那样 background 的吞吐翻倍）：未测；即使成立，x264 一个进程也用不上，
+工作区里有 001 的未提交改动：`fftools/ffmpeg.c`、`ffmpeg_opt.c`、`ffmpeg.h`、`doc/ffmpeg.texi`（选项 `-bg_share`、
+`-bg_period`，默认关闭）和 `nova/recipes/web.sh`（当前是 FU2 的写法）。002、003 的变体是从干净的源码树提交的
+（`git stash push -- doc fftools nova/recipes/web.sh`，改配方、提交、`git checkout` 配方、`git stash pop`）。
+
+- **001（web，utility 与 background 按时间混合）**：第一批三个变体（t1-0140、0141、0142，都是 noisy）预测全错。
+  在 `taskpolicy -c utility` 之下进程内切到 Darwin 后台状态，400 ms 周期里的"后台片"不是 enc 测到的 background 工作点：
+  速度是 utility 的 0.42–0.57（真 background 是 0.2），两个 P 簇都在用，进程 CPU 能量没有降。
+  两种解释待定：H1 = utility 上限与后台状态的组合是另一个稳态；H2 = 进入后台后降频和收拢到一个簇要几百毫秒。
+  后续变体 FU1（t1-0149：不套 utility，85 %，400 ms）和 FU2（t1-0150：套 utility，85 %，周期 2000 ms）在队列里。
+  判据：wall ≤ 2.2 倍且 web rel ≤ 0.43 且对参照 resolved 才保留，保留前要一次完整 t1；否则撤销源码改动。
+- **002（master，分析力度降到 `fast` 以下，色度 QP 偏移和 mbtree 前瞻保持 `fast` 的取值）**：A1 = t1-0146
+  （`faster` + `chroma-qp-offset=-2`），A2 = t1-0147（A1 + `trellis=0`），A3 = t1-0148（`veryfast` + `chroma-qp-offset=-2`
+  + `rc-lookahead=30`）。判据在 journal/002：画质体积过线的变体里取 cpu_s 最低的，cpu_s 至少比参照低 20 %。
+- **003（web，第三个参考帧和 B 帧 RD 判决各值多少）**：K1 = t1-0155（`ref=2`），K2 = t1-0156（`subme=6`），
+  K3 = t1-0157（`ref=2:mixed-refs=0`），K4 = t1-0158（`ref=2:subme=6`）。判据在 journal/003。
+
+三个迭代的结论合在一起以后，最后的候选要整体测一次 t1（有源码改动就测六个任务），再测 t2。
+
+## 6. 还没有动的候选假设
+
+1. 两个 background 进程会不会落到两个 P 簇（那样 background 的吞吐翻倍）：未测；即使成立，x264 一个进程也用不上，
    只有分段并行编码能用，那会改变码流结构，需要裁定。
+2. x264 库的构建参数（见 HARNESS_REQUESTS 第 5 条）。
