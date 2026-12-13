@@ -35,3 +35,12 @@ P 簇 1.5 GHz（每 CPU 秒约 0.5 J，CPU 时间约 3 倍），第二部分和�
 ## 改动
 `nova/recipes/sheet.sh`：在 `set -eu` 之后加 `NV_PROFILE=cool` 分支。分支里 ffprobe 和硬解的 ffmpeg 命令前加
 `/usr/sbin/taskpolicy -c background`，参数与 normal 档相同；软解回落不加。normal 档的命令原样留在后面。
+
+## 结果
+- 第一次测量 t1-0132-cool（`--only sheet --profile cool`）：评估器打印 PARTIAL SCORE over sheet 0.2149 ± 0.0796，
+  verdict OK，但 sheet 行标了 **(noisy)**：2.9 J，rel 0.215，±37 %，cpu_J −0.0 / rest_J 3.0，3.8 W，peak 15.3 W，
+  0.77 s（2.51 倍），cpu_s 0.3，hw_s 0.3，33 次重复，`=bytes`。空闲窗口 10.5–27.9 W，别的进程 3.5–4.2 个核。
+  **按 SMOKE.md 不是证据，不据此决定。** 能读的只有：输出与起点逐字节相同；wall 0.77 s（被打扰时的值）。
+- 机器不安静的原因（`top`，不是实验室的进程，我没有动）：`ApplicationsStorageExtension` 约 70 % CPU、
+  `StorageManagementService` 约 67 %（各累计约 4 小时 CPU）、`XProtectRemediator` 约 48 %；load average 5.7–7.0。
+  已告知总调度；等机器安静后用 `--fresh` 重测，这仍是同一个变体的同一次测量，不算新变体。
