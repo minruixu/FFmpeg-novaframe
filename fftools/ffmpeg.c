@@ -902,17 +902,22 @@ static int check_keyboard_interaction(int64_t cur_time)
  * macOS "background" state (PRIO_DARWIN_BG, what `taskpolicy -b` sets). In the background
  * state macOS runs every thread of the process, including the threads libraries such as
  * x264 create themselves, on one cluster of efficiency-tier cores at its lowest clock: the
- * same instructions then need about a third of the energy and three to five times the
- * time. A job that may not take that long can still do part of its work there: with
- * -bg_share 75 the process spends 75 % of its run time in the background state and 25 %
- * in the caller's state, in alternating slices. No thread is made to wait and no work is
- * skipped; only where and at which clock the work runs changes, so the output is what
- * the same command produces without the option.
+ * same instructions then need a fifth to a half of the energy and three to six times the
+ * time (measured on an M5 Max with x264 encodes; the more cores a job can use, the less it
+ * gains and the more time it loses). A job that may not take that long can still do part
+ * of its work there: with -bg_share 85 the process spends 85 % of its run time in the
+ * background state and 15 % in the caller's state, in alternating slices. No thread is
+ * made to wait and no work is skipped; only where and at which clock the work runs
+ * changes, so the output is what the same command produces without the option.
  *
  * The main thread does the switching from the loop it already runs to print progress.
  *
  * -bg_period <ms>: nominal length of one background slice plus one foreground slice
  * (default 400).
+ *
+ * Not to be combined with a QoS clamp on the process (taskpolicy -c utility): measured, a
+ * clamped process that enters the background state while it runs keeps both efficiency
+ * clusters at a high clock, takes longer and saves next to nothing.
  */
 #if HAVE_SYS_RESOURCE_H && defined(PRIO_DARWIN_PROCESS) && defined(PRIO_DARWIN_BG)
 #define BG_SHARE_AVAILABLE 1

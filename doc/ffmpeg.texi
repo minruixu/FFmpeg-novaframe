@@ -1477,6 +1477,11 @@ the time. No work is skipped and the output is not affected. @code{100} keeps th
 process in the background state for the whole run. The default is @code{0}: the
 scheduling state is left to the caller. The option does nothing when the caller
 has already put the process into the background state.
+Do not combine it with a QoS clamp on the process (@code{taskpolicy -c}).
+
+@item -bg_period @var{ms} (@emph{global})
+Length in milliseconds of one background slice plus one foreground slice of
+@option{-bg_share}. Default is 400.
 
 @item -print_graphs (@emph{global})
 Prints execution graph details to stderr in the format set via -print_graphs_format.
