@@ -14,12 +14,12 @@
 
 <p align="center"><a href="README.md">English</a> · <b>简体中文</b></p>
 
+<p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="nova/docs/img/headline-dark.svg">
   <img alt="总览：六项任务合计能耗 1,399 焦降到 132 焦（−91%）；平均额外功率 31.4 瓦降到 4.8 瓦（−85%）；最高功率峰值 107 瓦降到 29 瓦（−73%）；芯片最高温度 102 ℃ 降到 48 ℃。" src="nova/docs/img/headline-light.svg" width="100%">
 </picture>
-
-<br>
+</p>
 
 FFmpeg-novaframe 是 [FFmpeg](https://ffmpeg.org/) n9.1 的一个分支，由新加坡的视频制作与动效设计工作室
 [NovaFrame](https://novaframecreative.com/) 维护。它只有一个目的：让工作室日常的渲染工作在 MacBook
@@ -34,19 +34,19 @@ FFmpeg-novaframe 是 [FFmpeg](https://ffmpeg.org/) n9.1 的一个分支，由新
 整机能耗（高出空闲的部分），在 MacBook Pro（Apple M5 Max）上测得，原流程 → 本分支。
 10 秒素材，每项任务测三次取中位数。图中文字为英文，数值与下表一致。
 
+<p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="nova/docs/img/energy-dark.svg">
   <img alt="各任务能耗，原流程到本分支：母版编码 820 焦到 38.4 焦（−95%）；网站版编码 271 焦到 75.4 焦（−72%）；检查图 26.8 焦到 2.9 焦（−89%）；转帧 258 焦到 5.9 焦（−98%）；素材导入 12.3 焦到 6.8 焦（−44%）；分段编码 10.5 焦到 2.7 焦（−74%）。" src="nova/docs/img/energy-light.svg" width="100%">
 </picture>
+</p>
 
-<br>
-
+<p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="nova/docs/img/power-temperature-dark.svg">
   <img alt="各任务的平均额外功率和芯片最高温度，原流程对本分支。数值见下表。" src="nova/docs/img/power-temperature-light.svg" width="100%">
 </picture>
-
-<br>
+</p>
 
 | 任务 | 每次能耗 | 平均额外功率 | 芯片最高温度 | 输出核对 |
 |---|---|---|---|---|

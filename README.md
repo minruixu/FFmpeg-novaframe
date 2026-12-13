@@ -14,12 +14,12 @@
 
 <p align="center"><b>English</b> · <a href="README.zh-CN.md">简体中文</a></p>
 
+<p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="nova/docs/img/headline-dark.svg">
   <img alt="Headline results: energy for the six-task workload 1,399 J to 132 J (−91%); mean extra power 31.4 W to 4.8 W (−85%); highest power peak 107 W to 29 W (−73%); hottest CPU temperature 102 °C to 48 °C." src="nova/docs/img/headline-light.svg" width="100%">
 </picture>
-
-<br>
+</p>
 
 FFmpeg-novaframe is a fork of [FFmpeg](https://ffmpeg.org/) n9.1 maintained by
 [NovaFrame](https://novaframecreative.com/), a video production and motion design studio in
@@ -37,19 +37,19 @@ instead of 31 W.
 Whole-machine energy above idle on a MacBook Pro (Apple M5 Max), original pipeline → this fork.
 Ten-second inputs, median of three measurements per task.
 
+<p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="nova/docs/img/energy-dark.svg">
   <img alt="Energy per task, original pipeline to this fork: film master encode 820 J to 38.4 J (−95%); web delivery encode 271 J to 75.4 J (−72%); contact sheet 26.8 J to 2.9 J (−89%); frame-rate conversion 258 J to 5.9 J (−98%); ingest 12.3 J to 6.8 J (−44%); segment encode 10.5 J to 2.7 J (−74%)." src="nova/docs/img/energy-light.svg" width="100%">
 </picture>
+</p>
 
-<br>
-
+<p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="nova/docs/img/power-temperature-dark.svg">
   <img alt="Mean extra power and peak CPU temperature per task, original pipeline against this fork. The values are in the table below." src="nova/docs/img/power-temperature-light.svg" width="100%">
 </picture>
-
-<br>
+</p>
 
 | Task | Energy per run | Mean extra power | Peak CPU temperature | Output check |
 |---|---|---|---|---|
