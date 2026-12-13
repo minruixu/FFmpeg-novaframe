@@ -930,6 +930,8 @@ typedef struct BgShare {
     int     in_bg;        ///< the process is in the background state now
     int64_t slice_start;  ///< when the current slice began
     int64_t slice_end;    ///< when the current slice is to end; INT64_MAX = never
+    int64_t nb_slices[2]; ///< finished slices, [0] foreground, [1] background
+    int64_t slice_us[2];  ///< their total length in microseconds
 } BgShare;
 
 /* Planned length of a background slice, in microseconds. */
@@ -980,6 +982,9 @@ static void bg_share_tick(BgShare *bs, int64_t now)
     if (!bs->share || now < bs->slice_end)
         return;
 
+    bs->nb_slices[bs->in_bg]++;
+    bs->slice_us[bs->in_bg] += now - bs->slice_start;
+
     if (bs->in_bg) {
         /* The foreground slice is sized from the background slice as it really was, not as
          * it was planned: timers of a process in the background state fire late, and the
@@ -1005,8 +1010,17 @@ static int64_t bg_share_timeout(const BgShare *bs, int64_t now, int64_t timeout)
 /* Back to the caller's state for the end of the job (unless the share is the whole time). */
 static void bg_share_stop(BgShare *bs)
 {
-    if (bs->share && bs->share < 100 && bs->in_bg)
-        bg_share_state(bs, 0);
+    if (bs->share && bs->share < 100) {
+        /* How long the slices really were: timers of a process in the background state can
+         * fire late, so this is the way to see whether a short -bg_period is being kept. */
+        av_log(NULL, AV_LOG_VERBOSE, "-bg_share %d: %"PRId64" background slices of %.1f ms "
+               "(planned %.1f ms), %"PRId64" foreground slices of %.1f ms\n", bs->share,
+               bs->nb_slices[1], bs->slice_us[1] / (1000.0 * FFMAX(bs->nb_slices[1], 1)),
+               bg_share_bg_slice(bs) / 1000.0,
+               bs->nb_slices[0], bs->slice_us[0] / (1000.0 * FFMAX(bs->nb_slices[0], 1)));
+        if (bs->in_bg)
+            bg_share_state(bs, 0);
+    }
     bs->share = 0;
 }
 
