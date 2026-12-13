@@ -29635,6 +29635,20 @@ Set the output color primaries.
 @item color_transfer
 Set the output transfer characteristics.
 
+@item optimal_coefs
+Ask the hardware scaler for its other coefficient set. The default set places the
+first output sample on the top left pixel of the source window, which displaces
+the picture by a quarter of an output pixel when halving it, and uses a coarse
+kernel. With this option the samples are centre-aligned, as in the software
+scaler, and the kernel is close to lanczos. The set is selected through a
+VideoToolbox session property that Apple does not document; the filter fails to
+initialize when the system refuses it. Default value is 0 (off).
+
+@item format
+Set the pixel format of the output hardware frames, for example @code{nv12} to
+hand 8-bit frames to an encoder when the input is 10-bit. Default is the format
+of the input.
+
 @end table
 
 @subsection Examples

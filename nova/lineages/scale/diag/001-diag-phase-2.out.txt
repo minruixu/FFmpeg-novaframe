@@ -1,0 +1,85 @@
+DIAG rect win 0 | scale_vt=1920:1080:crop_rect=1:shrink=2 | sw crop=iw-4:ih-4:2:2,scale=1920:1080:flags=bicubic
+[Parsed_scale_vt_1 @ 0x7cd2c2d740] scale_vt diag set SourceCropRectangle 2,2 3836x2156 -> status 0
+[Parsed_psnr_10 @ 0x7cd2c2dec0] PSNR y:41.881156 u:54.109324 v:53.949447 average:43.511612 min:41.993582 max:45.917967
+DIAG rect win 0.25 | scale_vt=1920:1080:crop_rect=1:shrink=2:sx=0.25:sy=0.25 | sw crop=iw-4:ih-4:2:2,scale=1920:1080:flags=bicubic
+[Parsed_scale_vt_1 @ 0x7954c24fc0] scale_vt diag set SourceCropRectangle 2.25,2.25 3836x2156 -> status 0
+[Parsed_psnr_10 @ 0x7954c25740] PSNR y:41.881156 u:54.109324 v:53.949447 average:43.511612 min:41.993582 max:45.917967
+DIAG rect win 0.5 | scale_vt=1920:1080:crop_rect=1:shrink=2:sx=0.5:sy=0.5 | sw crop=iw-4:ih-4:2:2,scale=1920:1080:flags=bicubic
+[Parsed_scale_vt_1 @ 0x74fac29740] scale_vt diag set SourceCropRectangle 2.5,2.5 3836x2156 -> status 0
+[Parsed_psnr_10 @ 0x74fac29ec0] PSNR y:41.881156 u:54.109324 v:53.949447 average:43.511612 min:41.993582 max:45.917967
+DIAG rect win 1 | scale_vt=1920:1080:crop_rect=1:shrink=2:sx=1:sy=1 | sw crop=iw-4:ih-4:2:2,scale=1920:1080:flags=bicubic
+[Parsed_scale_vt_1 @ 0x7552c0a100] scale_vt diag set SourceCropRectangle 3,3 3836x2156 -> status 0
+[Parsed_psnr_10 @ 0x7552c09b00] PSNR y:41.712841 u:54.106349 v:54.057486 average:43.349693 min:41.830908 max:45.764954
+DIAG rect full 0.5 | scale_vt=1920:1080:crop_rect=1:sx=0.5:sy=0.5 | sw scale=1920:1080:flags=bicubic
+[Parsed_scale_vt_1 @ 0x7bf6c0a100] scale_vt diag set SourceCropRectangle 0.5,0.5 3840x2160 -> status 0
+[Parsed_psnr_9 @ 0x7bf6c09a40] PSNR y:41.046768 u:55.051754 v:54.949910 average:42.721175 min:41.395025 max:44.661832
+DIAG rect normal win 0 | scale_vt=1920:1080:crop_rect=1:normal=1:shrink=2 | sw crop=iw-4:ih-4:2:2,scale=1920:1080:flags=bicubic
+[Parsed_scale_vt_1 @ 0x79e0c24fc0] scale_vt diag set SourceCropRectangle 2,2 3836x2156 -> status 0
+[Parsed_psnr_10 @ 0x79e0c25740] PSNR y:41.881156 u:54.109324 v:53.949447 average:43.511612 min:41.993582 max:45.917967
+DIAG rect normal win .5 | scale_vt=1920:1080:crop_rect=1:normal=1:shrink=2:sx=0.5:sy=0.5 | sw crop=iw-4:ih-4:2:2,scale=1920:1080:flags=bicubic
+[Parsed_scale_vt_1 @ 0x7b60c0a100] scale_vt diag set SourceCropRectangle 2.5,2.5 3836x2156 -> status 0
+[Parsed_psnr_10 @ 0x7b60c09b00] PSNR y:41.881156 u:54.109324 v:53.949447 average:43.511612 min:41.993582 max:45.917967
+DIAG rect normal full .5 | scale_vt=1920:1080:crop_rect=1:normal=1:sx=0.5:sy=0.5 | sw scale=1920:1080:flags=bicubic
+[Parsed_scale_vt_1 @ 0x7600c29740] scale_vt diag set SourceCropRectangle 0.5,0.5 3840x2160 -> status 0
+[Parsed_psnr_9 @ 0x7600c29e00] PSNR y:41.046768 u:55.051754 v:54.949910 average:42.721175 min:41.395025 max:44.661832
+DIAG opt 2:1 bicubic | scale_vt=1920:1080:prop_on=UseOptimalMSRCoefficients | sw scale=1920:1080:flags=bicubic
+[Parsed_scale_vt_1 @ 0x7648c08780] scale_vt diag set UseOptimalMSRCoefficients=1 -> status 0
+[Parsed_scale_vt_1 @ 0x7648c0a100] scale_vt diag set UseOptimalMSRCoefficients=1 -> status 0
+[Parsed_psnr_9 @ 0x7648c09a40] PSNR y:53.892294 u:54.854206 v:54.782805 average:54.179587 min:53.038913 max:55.661400
+DIAG opt 2:1 bilinear | scale_vt=1920:1080:prop_on=UseOptimalMSRCoefficients | sw scale=1920:1080:flags=bilinear
+[Parsed_scale_vt_1 @ 0x757cc280c0] scale_vt diag set UseOptimalMSRCoefficients=1 -> status 0
+[Parsed_scale_vt_1 @ 0x757cc29740] scale_vt diag set UseOptimalMSRCoefficients=1 -> status 0
+[Parsed_psnr_9 @ 0x757cc29e00] PSNR y:46.230039 u:54.696371 v:54.631919 average:47.690184 min:46.045426 max:50.213145
+DIAG opt 2:1 area | scale_vt=1920:1080:prop_on=UseOptimalMSRCoefficients | sw scale=1920:1080:flags=area
+[Parsed_scale_vt_1 @ 0x768b02c0c0] scale_vt diag set UseOptimalMSRCoefficients=1 -> status 0
+[Parsed_scale_vt_1 @ 0x768b1373c0] scale_vt diag set UseOptimalMSRCoefficients=1 -> status 0
+[Parsed_psnr_9 @ 0x768b137a80] PSNR y:50.533238 u:54.396494 v:54.323952 average:51.476535 min:50.439095 max:52.890508
+DIAG opt 2:1 lanczos | scale_vt=1920:1080:prop_on=UseOptimalMSRCoefficients | sw scale=1920:1080:flags=lanczos
+[Parsed_scale_vt_1 @ 0x76e0c08780] scale_vt diag set UseOptimalMSRCoefficients=1 -> status 0
+[Parsed_scale_vt_1 @ 0x76e0c0a100] scale_vt diag set UseOptimalMSRCoefficients=1 -> status 0
+[Parsed_psnr_9 @ 0x76e0c09a40] PSNR y:56.628752 u:54.832330 v:54.747335 average:55.925591 min:55.402169 max:56.641836
+DIAG opt 2:1 spline | scale_vt=1920:1080:prop_on=UseOptimalMSRCoefficients | sw scale=1920:1080:flags=spline
+[Parsed_scale_vt_1 @ 0x754702c0c0] scale_vt diag set UseOptimalMSRCoefficients=1 -> status 0
+[Parsed_scale_vt_1 @ 0x75471373c0] scale_vt diag set UseOptimalMSRCoefficients=1 -> status 0
+[Parsed_psnr_9 @ 0x7547137a80] PSNR y:55.115457 u:54.855867 v:54.775351 average:55.013125 min:54.274190 max:56.034893
+DIAG opt 4:1 bicubic | scale_vt=960:540:prop_on=UseOptimalMSRCoefficients | sw scale=960:540:flags=bicubic
+[Parsed_scale_vt_1 @ 0x76f102c0c0] scale_vt diag set UseOptimalMSRCoefficients=1 -> status 0
+[Parsed_scale_vt_1 @ 0x76f11373c0] scale_vt diag set UseOptimalMSRCoefficients=1 -> status 0
+[Parsed_psnr_9 @ 0x76f1137a80] PSNR y:46.527587 u:52.780367 v:52.605689 average:47.792737 min:47.366548 max:48.521925
+DIAG opt 4:1 area | scale_vt=960:540:prop_on=UseOptimalMSRCoefficients | sw scale=960:540:flags=area
+[Parsed_scale_vt_1 @ 0x77aec2c0c0] scale_vt diag set UseOptimalMSRCoefficients=1 -> status 0
+[Parsed_scale_vt_1 @ 0x77aec2d740] scale_vt diag set UseOptimalMSRCoefficients=1 -> status 0
+[Parsed_psnr_9 @ 0x77aec2de00] PSNR y:46.628957 u:52.663905 v:52.519550 average:47.871814 min:46.983640 max:49.033966
+DIAG opt 3:1 bicubic | scale_vt=1280:720:prop_on=UseOptimalMSRCoefficients | sw scale=1280:720:flags=bicubic
+[Parsed_scale_vt_1 @ 0x7902c240c0] scale_vt diag set UseOptimalMSRCoefficients=1 -> status 0
+[Parsed_scale_vt_1 @ 0x7902c24fc0] scale_vt diag set UseOptimalMSRCoefficients=1 -> status 0
+[Parsed_psnr_9 @ 0x7902c25680] PSNR y:49.049143 u:53.447764 v:53.363237 average:50.078809 min:50.039427 max:50.141774
+DIAG def 3:1 bicubic | scale_vt=1280:720 | sw scale=1280:720:flags=bicubic
+[Parsed_psnr_9 @ 0x7cd6c25680] PSNR y:37.997646 u:53.342795 v:53.002266 average:39.693047 min:38.844335 max:41.075126
+DIAG opt 1.5:1 bicubic | scale_vt=2560:1440:prop_on=UseOptimalMSRCoefficients | sw scale=2560:1440:flags=bicubic
+[Parsed_scale_vt_1 @ 0x7c2ec240c0] scale_vt diag set UseOptimalMSRCoefficients=1 -> status 0
+[Parsed_scale_vt_1 @ 0x7c2ec24fc0] scale_vt diag set UseOptimalMSRCoefficients=1 -> status 0
+[Parsed_psnr_9 @ 0x7c2ec25680] PSNR y:61.379625 u:54.842253 v:54.783371 average:57.997591 min:57.499396 max:58.342693
+DIAG def 1.5:1 bicubic | scale_vt=2560:1440 | sw scale=2560:1440:flags=bicubic
+[Parsed_psnr_9 @ 0x759b137c00] PSNR y:46.408042 u:54.872365 v:54.800950 average:47.867818 min:46.541748 max:49.669537
+DIAG opt 1:1 | scale_vt=3840:2160:prop_on=UseOptimalMSRCoefficients | sw scale=3840:2160:flags=bicubic
+[Parsed_scale_vt_1 @ 0x7630c08780] scale_vt diag set UseOptimalMSRCoefficients=1 -> status 0
+[Parsed_scale_vt_1 @ 0x7630c0a100] scale_vt diag set UseOptimalMSRCoefficients=1 -> status 0
+[Parsed_psnr_9 @ 0x7630c09a40] PSNR y:inf u:56.561476 v:56.488135 average:61.295863 min:61.148077 max:61.521336
+DIAG def 1:1 | scale_vt=3840:2160 | sw scale=3840:2160:flags=bicubic
+[Parsed_psnr_9 @ 0x7ad8c09a40] PSNR y:inf u:56.561476 v:56.488135 average:61.295863 min:61.148077 max:61.521336
+DIAG opt win 0 | scale_vt=1920:1080:prop_on=UseOptimalMSRCoefficients:shrink=2 | sw crop=iw-4:ih-4:2:2,scale=1920:1080:flags=bicubic
+[Parsed_scale_vt_1 @ 0x79a8c280c0] scale_vt diag set UseOptimalMSRCoefficients=1 -> status 0
+[Parsed_scale_vt_1 @ 0x79a8c29740] scale_vt diag set UseOptimalMSRCoefficients=1 -> status 0
+[Parsed_psnr_10 @ 0x79a8c29ec0] PSNR y:54.765061 u:54.145426 v:54.033455 average:54.527849 min:53.504099 max:55.797630
+DIAG opt win 1 | scale_vt=1920:1080:prop_on=UseOptimalMSRCoefficients:shrink=2:sx=1:sy=1 | sw crop=iw-4:ih-4:3:3:exact=1,scale=1920:1080:flags=bicubic
+[Parsed_scale_vt_1 @ 0x78f4c08780] scale_vt diag set UseOptimalMSRCoefficients=1 -> status 0
+[Parsed_scale_vt_1 @ 0x78f4c0a100] scale_vt diag set UseOptimalMSRCoefficients=1 -> status 0
+[Parsed_psnr_10 @ 0x78f4c09b00] PSNR y:54.759746 u:24.785812 v:24.777914 average:29.544352 min:29.446583 max:29.751975
+DIAG def win 1 exact | scale_vt=1920:1080:shrink=2:sx=1:sy=1 | sw crop=iw-4:ih-4:3:3:exact=1,scale=1920:1080:flags=bicubic
+[Parsed_psnr_10 @ 0x79a8c09b00] PSNR y:41.870173 u:24.784109 v:24.777913 average:29.385673 min:29.236448 max:29.611488
+DIAG bogus property | scale_vt=1920:1080:prop_on=NoSuchPropertyOfThisSession | sw scale=1920:1080:flags=bicubic
+[Parsed_scale_vt_1 @ 0x791ac08780] scale_vt diag set NoSuchPropertyOfThisSession=1 -> status -12900
+[Parsed_scale_vt_1 @ 0x791ac0a100] scale_vt diag set NoSuchPropertyOfThisSession=1 -> status -12900
+[Parsed_psnr_9 @ 0x791ac09a40] PSNR y:41.046768 u:55.051754 v:54.949910 average:42.721175 min:41.395025 max:44.661832
+
