@@ -1,8 +1,8 @@
 #!/bin/sh
 # master: engine frames (JPEG sequence) plus the mix wav -> the film master (H.264 + AAC in mp4).
 #
-# The starting design's command with three changes (lineage enc, journal 001 and 002). Colour
-# handling, crf, audio and container options are untouched.
+# The starting design's command with three changes (lineage enc, journal 001 and 002; lineage
+# x264, journal 002). Colour handling, crf, audio and container options are untouched.
 #
 # 1. taskpolicy -c background
 #    Caps the process at the "background" quality-of-service class. On this machine (M5 Max:
@@ -18,13 +18,27 @@
 #    only 2.9 of the six cores were busy and the run took 3.6 times as long as the starting
 #    design (the limit is 3); with 9 threads 5 cores are busy; 12 threads brought nothing more.
 #
-# 3. -preset fast (was slow)
-#    At crf 15 (about 42 Mbit/s) most of x264's work is spent on the residual, and the slower
-#    presets' extra steps (trellis on every mode decision, RD refinement, 5 reference frames) buy
-#    almost no compression there. Measured on the 5 s test input against slow: 0.40 of the CPU
-#    time, file size +0.5 %, VMAF -0.06, luma PSNR +0.16 dB, chroma PSNR -0.06 dB. "faster" was
-#    not taken: it turns off RD mode decision and loses 1.2 dB of chroma PSNR.
-#    -x264-params dpb-size=5: "fast" searches 2 reference frames where "slow" searched 5, and
+# 3. -preset veryfast (was slow) with three x264 settings kept at the value "slow" and "fast" use
+#    An x264 preset bundles two kinds of settings. Analysis effort (sub-pixel search, RD mode
+#    decision, number of reference frames) decides how small the stream gets at a given quality
+#    and costs the CPU time. Rate allocation decides which quantiser each block gets in crf
+#    mode, i.e. where quality and size land, and costs next to nothing. At crf 15 (about
+#    42 Mbit/s) analysis effort buys almost no compression, so the cheapest preset that still
+#    has x264's look-ahead is used for it, and the three rate allocation settings that the
+#    faster presets change along the way are put back:
+#      chroma-qp-offset=-2  x264 lowers the chroma quantiser by 2 whenever its psy-RD is active,
+#                           which is only from "fast" upwards; without it chroma PSNR is 1.1 dB
+#                           lower.
+#      rc-lookahead=30      "veryfast" looks 10 frames ahead; the distance decides how far
+#                           macroblock-tree lowers the quantiser of blocks that later frames
+#                           reference.
+#      trellis=1            without trellis quantisation x264 uses a dead zone that drops more
+#                           small coefficients: 6 % fewer bits and 0.3 dB less luma PSNR.
+#    Measured on the 5 s test input against "slow" (the starting design): 0.24 of the CPU time,
+#    file size +2.7 %, VMAF -0.11, 5th percentile -0.28, luma PSNR +0.01 dB, chroma PSNR -0.06
+#    and -0.08 dB. Against the previous recipe ("fast"): 0.57 of the CPU time and about half
+#    the energy.
+#    -x264-params dpb-size=5: "veryfast" searches 1 reference frame where "slow" searched 5, and
 #    x264 derives the stream's level from the decoder buffer that implies: it would signal level
 #    4.0 (ceiling 25 Mbit/s, below this master's bitrate) instead of the starting design's 5.0.
 #    dpb-size=5 declares the same 5-frame buffer as before, so the level stays what it was for
@@ -32,6 +46,6 @@
 set -eu
 exec nice -n 10 taskpolicy -c background "$FFMPEG" -y -loglevel error -framerate "$FPS" -start_number "$START" -i "$FRAMES" \
   -i "$AUDIO" -map 0:v -map 1:a -c:a aac -b:a 320k -shortest \
-  -c:v libx264 -preset fast -x264-params dpb-size=5 -crf 15 -pix_fmt yuv420p \
+  -c:v libx264 -preset veryfast -x264-params dpb-size=5:chroma-qp-offset=-2:rc-lookahead=30:trellis=1 -crf 15 -pix_fmt yuv420p \
   -color_primaries bt709 -color_trc bt709 -colorspace bt709 -threads 9 \
   -movflags +faststart "$NV_OUT/master.mp4"

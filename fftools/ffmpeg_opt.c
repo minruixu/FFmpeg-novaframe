@@ -79,6 +79,8 @@ char *print_graphs_file = NULL;
 char *print_graphs_format = NULL;
 int auto_conversion_filters = 1;
 int64_t stats_period = 500000;
+int bg_share = 0;
+int bg_period = 400;
 
 
 static int file_overwrite     = 0;
@@ -1782,6 +1784,14 @@ const OptionDef options[] = {
     { "stats_period",        OPT_TYPE_FUNC, OPT_FUNC_ARG | OPT_EXPERT,
         { .func_arg = opt_stats_period },
         "set the period at which ffmpeg updates stats and -progress output", "time" },
+    { "bg_share",            OPT_TYPE_INT, OPT_EXPERT,
+        { &bg_share },
+        "percentage of the run time spent in the macOS background scheduling state "
+        "(0 = never, the default; 100 = always)", "percent" },
+    { "bg_period",           OPT_TYPE_INT, OPT_EXPERT,
+        { &bg_period },
+        "length in milliseconds of one background slice plus one foreground slice of -bg_share "
+        "(default 400)", "ms" },
     { "attach",              OPT_TYPE_FUNC, OPT_FUNC_ARG | OPT_PERFILE | OPT_EXPERT | OPT_OUTPUT,
         { .func_arg = opt_attach },
         "add an attachment to the output file", "filename" },
