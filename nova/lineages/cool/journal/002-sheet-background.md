@@ -1,0 +1,37 @@
+# 002 cool 档：sheet 的硬解进程放到 background QoS
+
+- 谱系 / 父提交: cool / 323feae
+- 状态: 进行中
+
+## 假设（改代码之前写）
+机制：sheet 在 normal 档是"硬解 + 跳过抽帧选不中的非参考帧"，ffmpeg 自己在默认档。参考 run 里它的能量是
+cpu_J 0.8 + rest_J 1.9（共 2.7 J，0.63 s），簇占用 S 0.49 核 @ 3454 MHz、P1 0.56 核 @ 1534 MHz。S 簇上那 0.49 核
+有两个来源：ffmpeg 自己（cpu_s 0.2：进程启动、每帧送包 / 等待、12 帧的拷回、缩放、JPEG 编码，再加一次 ffprobe），
+和不属于进程树的 `VTDecoderXPCService`（probe-0125-cool：它在默认档跑在 S 簇 3.3 GHz，每帧约 1.3 ms，
+每 CPU 秒 2.2–2.9 J，`taskpolicy` 钳不到它）。把 ffprobe 和 ffmpeg 放进 background，只能把第一部分搬到
+P 簇 1.5 GHz（每 CPU 秒约 0.5 J，CPU 时间约 3 倍），第二部分和硬件解码块不变。
+不确定的一环：墙钟会变长（ffmpeg 侧每帧的往返变慢），而 rest_J（解码块、内存、被抬高的 SoC 电压下限）如果
+主要按时间计，变长的那段会把省下的 CPU 能量吃回去。nc 的 004 在 nc_ingest 上看到 rest 随功率走而不是随时间走，
+但那个进程里有大量自己的 CPU 工作；sheet 的 ffmpeg 几乎不干活，这一点不能直接搬过来。
+依据：t1-0119-ref1 的 sheet 行；probe-0125-cool（XPC 服务的线程在 S 簇、默认档）；dec 001（硬解每帧硬件活跃
+3.6–4.2 ms，CPU 侧 2.2–2.5 ms）；nc 004。
+
+## 预测（改代码之前写）
+只改 sheet 在 `NV_PROFILE=cool` 时的命令；变量只有一个：ffprobe 和硬解那条 ffmpeg 命令的调度档。
+- sheet（t1，cool）：wall 0.85–1.00 s（2.8–3.2 倍；参考 0.63 s = 2.04 倍），cpu_s 0.45–0.6（参考 0.2），
+  hw_s 不变（0.3），S 簇忙核从 0.49 降到 0.25–0.35，above_W 2.5–3.5 W（参考 4.3 W），
+  above_J 2.2–3.2 J（rel 0.16–0.23）。**我预测与参考打平**（差值小于两者 ± 之和，约 0.6 J），点估计略低（约 2.5 J）；
+  方向没有把握：CPU 部分少 0.3–0.4 J，rest 部分多 0–0.8 J。输出与起点逐字节相同（`=bytes`）。
+- 变体：只有这一个。硬解失败时的软解回落留在默认档不动：软解在 background 下的时间倍数没有上界
+  （起点软解用得上 16 个线程，background 只有 6 个慢核），而回落路径评估器测不到。
+- 保留或撤销的判据（参考 sheet 2.7 J ± 11 %）：
+  (1) above_J resolved 地低于参考，且 t1 wall ≤ 3.6 倍（R0：sheet 的倍数 t2 比 t1 大 1.22 倍、整片再大 8 %，
+      3.6 倍对应整片约 4.8 倍）→ 保留；
+  (2) 没有 resolved，但点估计 ≤ 参考的 0.92（≤ 2.5 J）且 above_W 更低、wall ≤ 3.6 倍 → 保留（待 t2）；
+  (3) 其余情况（打平且点估计高于 2.5 J，或更高）→ 撤销：能量没降的变慢只是把同样的热摊开，还吃掉时间余量。
+- 放弃标准：above_J 点估计高于参考，或 t1 wall > 3.6 倍。结论同时回答一个对 nc_* 也有用的问题：
+  硬件解码的客户端自己不怎么用 CPU 时，把它放进 background 还有没有好处。
+
+## 改动
+`nova/recipes/sheet.sh`：在 `set -eu` 之后加 `NV_PROFILE=cool` 分支。分支里 ffprobe 和硬解的 ffmpeg 命令前加
+`/usr/sbin/taskpolicy -c background`，参数与 normal 档相同；软解回落不加。normal 档的命令原样留在后面。
