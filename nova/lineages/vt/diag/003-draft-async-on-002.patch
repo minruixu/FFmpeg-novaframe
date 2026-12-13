@@ -1,0 +1,768 @@
+diff --git a/libavcodec/h264dec.c b/libavcodec/h264dec.c
+index b12023f..30db9c6 100644
+--- a/libavcodec/h264dec.c
++++ b/libavcodec/h264dec.c
+@@ -1231,6 +1231,8 @@ static const AVOption h264_options[] = {
+     { "skip_gray", "Do not return gray gap frames", OFFSET(skip_gray), AV_OPT_TYPE_BOOL, {.i64 = 0}, 0, 1, VD },
+     { "noref_gray", "Avoid using gray gap frames as references", OFFSET(noref_gray), AV_OPT_TYPE_BOOL, {.i64 = 1}, 0, 1, VD },
+     { "skip_nonref_fps", "Do not decode non-reference pictures that a caller keeping one frame per 1/x seconds (the fps filter with default rounding) cannot keep; 0 decodes all", OFFSET(skip_nonref_fps), AV_OPT_TYPE_DOUBLE, {.dbl = 0}, 0, INT_MAX, VD },
++    { "vt_downscale", "VideoToolbox hwaccel: deliver pictures reduced by this factor (2 or 4) in the decoder's output stage; 1 = full size. With 4 the picture is aligned with the source and 2 columns and 2 rows short of a quarter of it", OFFSET(vt_downscale), AV_OPT_TYPE_INT, {.i64 = 1}, 1, 4, VD },
++    { "vt_async", "VideoToolbox hwaccel: submit frames asynchronously, so that the hardware decodes the next frame while the previous one is transferred", OFFSET(vt_async), AV_OPT_TYPE_BOOL, {.i64 = 0}, 0, 1, VD },
+     { NULL },
+ };
+ 
+diff --git a/libavcodec/h264dec.h b/libavcodec/h264dec.h
+index faab6f9..c279567 100644
+--- a/libavcodec/h264dec.h
++++ b/libavcodec/h264dec.h
+@@ -602,6 +602,18 @@ typedef struct H264Context {
+      */
+     int skip_nonref_pkt;
+     int nb_skipped_nonref;              ///< pictures left undecoded because of skip_nonref_fps
++
++    /**
++     * Option vt_downscale: with the VideoToolbox hwaccel, the factor by which
++     * the decoder's own output stage reduces the pictures it delivers
++     * (1 = full size). See videotoolbox_start() in videotoolbox.c.
++     */
++    int vt_downscale;
++    /**
++     * Option vt_async: with the VideoToolbox hwaccel, submit frames to the
++     * decompression session asynchronously (see VTAsyncSlot in videotoolbox.c).
++     */
++    int vt_async;
+ } H264Context;
+ 
+ extern const uint16_t ff_h264_mb_sizes[4];
+diff --git a/libavcodec/hevc/hevcdec.c b/libavcodec/hevc/hevcdec.c
+index 9593256..1362ace 100644
+--- a/libavcodec/hevc/hevcdec.c
++++ b/libavcodec/hevc/hevcdec.c
+@@ -4481,6 +4481,11 @@ static const AVOption options[] = {
+         AV_OPT_TYPE_BOOL, {.i64 = 0}, 0, 1, PAR },
+     { "strict-displaywin", "strictly apply default display window size", OFFSET(apply_defdispwin),
+         AV_OPT_TYPE_BOOL, {.i64 = 0}, 0, 1, PAR },
++    { "vt_downscale", "VideoToolbox hwaccel: deliver pictures reduced by this factor (2 or 4) in the decoder's output stage; "
++                      "1 = full size. With 4 the picture is aligned with the source and 2 columns and 2 rows short of a quarter of it",
++        OFFSET(vt_downscale), AV_OPT_TYPE_INT, {.i64 = 1}, 1, 4, PAR },
++    { "vt_async", "VideoToolbox hwaccel: submit frames asynchronously, so that the hardware decodes the next frame while the previous one is transferred",
++        OFFSET(vt_async), AV_OPT_TYPE_BOOL, {.i64 = 0}, 0, 1, PAR },
+     { "view_ids", "Array of view IDs that should be decoded and output; a single -1 to decode all views",
+         .offset = OFFSET(view_ids), .type = AV_OPT_TYPE_INT | AV_OPT_TYPE_FLAG_ARRAY,
+         .min = -1, .max = INT_MAX, .flags = PAR },
+diff --git a/libavcodec/hevc/hevcdec.h b/libavcodec/hevc/hevcdec.h
+index 703b8df..907dc0a 100644
+--- a/libavcodec/hevc/hevcdec.h
++++ b/libavcodec/hevc/hevcdec.h
+@@ -568,6 +568,18 @@ typedef struct HEVCContext {
+                             ///< as a format defined in 14496-15
+     int apply_defdispwin;
+ 
++    /**
++     * Option vt_downscale: with the VideoToolbox hwaccel, the factor by which
++     * the decoder's own output stage reduces the pictures it delivers
++     * (1 = full size). See videotoolbox_start() in videotoolbox.c.
++     */
++    int vt_downscale;
++    /**
++     * Option vt_async: with the VideoToolbox hwaccel, submit frames to the
++     * decompression session asynchronously (see VTAsyncSlot in videotoolbox.c).
++     */
++    int vt_async;
++
+     // multi-layer AVOptions
+     int         *view_ids;
+     unsigned  nb_view_ids;
+diff --git a/libavcodec/videotoolbox.c b/libavcodec/videotoolbox.c
+index 8df8a32..e8d6e97 100644
+--- a/libavcodec/videotoolbox.c
++++ b/libavcodec/videotoolbox.c
+@@ -30,6 +30,7 @@
+ #include "libavutil/avutil.h"
+ #include "libavutil/hwcontext.h"
+ #include "libavutil/pixdesc.h"
++#include "libavutil/thread.h"
+ #include "bytestream.h"
+ #include "decode.h"
+ #include "internal.h"
+@@ -67,12 +68,177 @@ enum { kCMVideoCodecType_AV1 = 'av01' };
+ typedef struct VTHWFrame {
+     CVPixelBufferRef pixbuf;
+     AVBufferRef *hw_frames_ctx;
++    int downscaled;  ///< the session delivers reduced pictures (option vt_downscale)
++    AVBufferRef *async; ///< VTAsyncSlot of a frame submitted asynchronously, until its picture is taken
+ } VTHWFrame;
+ 
++/*
++ * Asynchronous submission (option vt_async of the h264 and hevc decoders).
++ *
++ * A synchronous VTDecompressionSessionDecodeFrame() returns when the picture
++ * has been decoded AND copied by the session's transfer stage into the output
++ * buffer; only then can the next frame be handed in. With
++ * kVTDecodeFrame_EnableAsynchronousDecompression the call returns once the
++ * frame is accepted, and the picture arrives later through the output
++ * callback: the hardware decodes the next frame while the previous one is
++ * still being transferred. The picture of a frame is waited for where the
++ * frame leaves the decoder (videotoolbox_postproc_frame(), in the caller's
++ * thread), so with frame threads up to thread_count - 1 frames are in flight.
++ *
++ * One slot per submitted frame, shared by the frame and the output callback.
++ */
++typedef struct VTAsyncSlot {
++    pthread_mutex_t  lock;
++    pthread_cond_t   cond;
++    int              done;    ///< the output callback has run for this frame
++    OSStatus         status;  ///< what the callback was given
++    CVPixelBufferRef pixbuf;  ///< retained by the callback; NULL if no picture
++} VTAsyncSlot;
++
++static void videotoolbox_async_slot_free(void *opaque, uint8_t *data)
++{
++    VTAsyncSlot *slot = (VTAsyncSlot *)data;
++
++    if (slot->pixbuf)
++        CVPixelBufferRelease(slot->pixbuf);
++    pthread_cond_destroy(&slot->cond);
++    pthread_mutex_destroy(&slot->lock);
++    av_free(data);
++}
++
++static AVBufferRef *videotoolbox_async_slot_alloc(void)
++{
++    VTAsyncSlot *slot = av_mallocz(sizeof(*slot));
++    AVBufferRef *ref;
++
++    if (!slot)
++        return NULL;
++    pthread_mutex_init(&slot->lock, NULL);
++    pthread_cond_init(&slot->cond, NULL);
++    ref = av_buffer_create((uint8_t *)slot, sizeof(*slot), videotoolbox_async_slot_free, NULL, 0);
++    if (!ref)
++        videotoolbox_async_slot_free(NULL, (uint8_t *)slot);
++    return ref;
++}
++
++/*
++ * Reduced pictures straight from the decoder (option vt_downscale of the h264
++ * and hevc decoders; 2 or 4).
++ *
++ * A hardware decompression session does not hand out the decoder's own
++ * buffers (its kVTDecompressionPropertyKey_PixelBufferPoolIsShared is false):
++ * every picture goes through a transfer stage, on Apple silicon the hardware
++ * scaler, that writes it into a buffer with the attributes the client asked
++ * for. Asking for a smaller buffer makes that same stage scale, so a caller
++ * that wants a reduced picture anyway gets it without a second scaling pass
++ * and without the full-size output surface ever being written or read.
++ *
++ * The scaler does not sample where a software scaler does. Measured on this
++ * machine (Apple M5 Max) against libswscale's area filter, its output for a
++ * reduction by r is displaced towards the bottom right by about 0.35 * (r - 1)
++ * source pixels: about 0.35 for r = 2 and 1.05 for r = 4 (lineage nc, run
++ * t0-0094-nc; lineage vt, runs t0-0143-vt and t0-0145-vt). The displacement
++ * can be taken out by letting the scaler read a source rectangle that starts
++ * inside the picture (a clean aperture on the format description, together
++ * with kVTScalingMode_CropSourceToCleanAperture), but the rectangle is placed
++ * on whole pixels - a fractional position is truncated - and it must lie
++ * inside the picture. Hence:
++ *   r = 4: the rectangle starts 1 pixel in; what is left of the displacement
++ *          is about 0.05 source pixels. The rectangle must be exactly 4 times
++ *          the output, so the output is the largest even size that fits:
++ *          W/4 - 2 by H/4 - 2 for the usual sizes (958x538 from 3840x2160).
++ *          The caller pads or crops as it needs.
++ *   r = 2: less than a pixel, nothing to take out. The output is W/2 by H/2
++ *          and stays displaced by about 0.17 of its own pixels.
++ * Other factors have not been measured and are not offered.
++ */
++static int videotoolbox_scaler_margin(int r)
++{
++    return r == 4 ? 1 : 0;
++}
++
++static int videotoolbox_downscale_factor(AVCodecContext *avctx)
++{
++    const VTContext *vtctx = avctx->internal->hwaccel_priv_data;
++
++    /* Only with the hw_device_ctx / hw_frames_ctx API: there the frames
++     * context follows the size of the delivered buffers. */
++    if (!vtctx || !vtctx->vt_ctx)
++        return 1;
++
++    switch (avctx->codec_id) {
++#if CONFIG_H264_VIDEOTOOLBOX_HWACCEL
++    case AV_CODEC_ID_H264:
++        return ((const H264Context *)avctx->priv_data)->vt_downscale;
++#endif
++#if CONFIG_HEVC_VIDEOTOOLBOX_HWACCEL
++    case AV_CODEC_ID_HEVC:
++        return ((const HEVCContext *)avctx->priv_data)->vt_downscale;
++#endif
++    default:
++        return 1;
++    }
++}
++
++/**
++ * Geometry of the reduced output: the size of the delivered pictures and the
++ * source rectangle the scaler reads, as a clean aperture dictionary (offsets
++ * of the rectangle's centre from the picture's centre, as CoreVideo defines
++ * them). Returns NULL, and leaves the size alone, when no reduction applies.
++ */
++static CFDictionaryRef videotoolbox_downscale_geometry(AVCodecContext *avctx,
++                                                       int *out_width, int *out_height)
++{
++    int r      = videotoolbox_downscale_factor(avctx);
++    int margin = videotoolbox_scaler_margin(r);
++    int w = ((avctx->width  - margin) / FFMAX(r, 1)) & ~1;
++    int h = ((avctx->height - margin) / FFMAX(r, 1)) & ~1;
++    double v[4];
++    CFStringRef keys[4] = {
++        kCVImageBufferCleanApertureWidthKey,
++        kCVImageBufferCleanApertureHeightKey,
++        kCVImageBufferCleanApertureHorizontalOffsetKey,
++        kCVImageBufferCleanApertureVerticalOffsetKey,
++    };
++    CFNumberRef nums[4];
++    CFDictionaryRef clap;
++
++    if (r <= 1)
++        return NULL;
++    if ((r != 2 && r != 4) || w < 16 || h < 16) {
++        av_log(avctx, AV_LOG_WARNING, "vt_downscale %d ignored (factors 2 and 4, pictures of at least 16 pixels)\n", r);
++        return NULL;
++    }
++
++    /* The source rectangle: r times the output, starting `margin` pixels
++     * inside the picture. Without a margin it is the whole picture (when the
++     * coded size is a multiple of 2r; otherwise it leaves out the odd rest). */
++    v[0] = r * w;
++    v[1] = r * h;
++    v[2] = margin + v[0] / 2 - avctx->width  / 2.0;
++    v[3] = margin + v[1] / 2 - avctx->height / 2.0;
++    for (int i = 0; i < 4; i++)
++        nums[i] = CFNumberCreate(kCFAllocatorDefault, kCFNumberDoubleType, &v[i]);
++    clap = CFDictionaryCreate(kCFAllocatorDefault, (const void **)keys, (const void **)nums, 4,
++                              &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
++    for (int i = 0; i < 4; i++)
++        CFRelease(nums[i]);
++    if (!clap)
++        return NULL;
++
++    av_log(avctx, AV_LOG_VERBOSE,
++           "VideoToolbox decoder: delivering %dx%d (1/%d of the %dx%d rectangle at %d,%d of %dx%d)\n",
++           w, h, r, r * w, r * h, margin, margin, avctx->width, avctx->height);
++    *out_width  = w;
++    *out_height = h;
++    return clap;
++}
++
+ static void videotoolbox_buffer_release(void *opaque, uint8_t *data)
+ {
+     VTHWFrame *ref = (VTHWFrame *)data;
+     av_buffer_unref(&ref->hw_frames_ctx);
++    av_buffer_unref(&ref->async);
+     CVPixelBufferRelease(ref->pixbuf);
+ 
+     av_free(data);
+@@ -123,6 +289,36 @@ static int videotoolbox_postproc_frame(void *avctx, AVFrame *frame)
+     int ret;
+     VTHWFrame *ref = (VTHWFrame *)frame->buf[0]->data;
+ 
++    if (ref->async) {
++        /* Submitted asynchronously: wait until the output callback has run
++         * for this frame and take its picture. The session was created for
++         * one buffer format and size, which the frame's hw_frames_ctx (taken
++         * from the first, synchronously decoded frame) describes. */
++        VTAsyncSlot *slot = (VTAsyncSlot *)ref->async->data;
++        const AVHWFramesContext *hwfc = (const AVHWFramesContext *)ref->hw_frames_ctx->data;
++        OSStatus status;
++
++        pthread_mutex_lock(&slot->lock);
++        while (!slot->done)
++            pthread_cond_wait(&slot->cond, &slot->lock);
++        status       = slot->status;
++        ref->pixbuf  = slot->pixbuf;
++        slot->pixbuf = NULL;
++        pthread_mutex_unlock(&slot->lock);
++        av_buffer_unref(&ref->async);
++
++        if (ref->pixbuf &&
++            (CVPixelBufferGetWidth(ref->pixbuf)  != hwfc->width ||
++             CVPixelBufferGetHeight(ref->pixbuf) != hwfc->height ||
++             av_map_videotoolbox_format_to_pixfmt(CVPixelBufferGetPixelFormatType(ref->pixbuf)) != hwfc->sw_format)) {
++            av_log(avctx, AV_LOG_ERROR, "VideoToolbox delivered a buffer that does not match the session's frames\n");
++            av_frame_unref(frame);
++            return AVERROR_EXTERNAL;
++        }
++        if (!ref->pixbuf && status)
++            av_log(avctx, AV_LOG_ERROR, "Failed to decode frame (%d)\n", (int)status);
++    }
++
+     if (!ref->pixbuf) {
+         av_log(avctx, AV_LOG_ERROR, "No frame decoded?\n");
+         av_frame_unref(frame);
+@@ -134,6 +330,13 @@ static int videotoolbox_postproc_frame(void *avctx, AVFrame *frame)
+     frame->crop_top = 0;
+     frame->crop_bottom = 0;
+ 
++    if (ref->downscaled) {
++        /* The generic code filled in the coded size; the frame carries what
++         * the session delivered (its hw_frames_ctx already has that size). */
++        frame->width  = CVPixelBufferGetWidth(ref->pixbuf);
++        frame->height = CVPixelBufferGetHeight(ref->pixbuf);
++    }
++
+     if ((ret = av_vt_pixbuf_set_attachments(avctx, ref->pixbuf, frame)) < 0)
+         return ret;
+ 
+@@ -516,6 +719,13 @@ static void videotoolbox_stop(AVCodecContext *avctx)
+     }
+ 
+     if (videotoolbox->session) {
++        VTContext *vtctx = avctx->internal->hwaccel_priv_data;
++        if (vtctx && vtctx->async_ready) {
++            /* Let every frame that is still in flight reach its slot before
++             * the session, and with it the callback's context, goes away. */
++            VTDecompressionSessionWaitForAsynchronousFrames(videotoolbox->session);
++            vtctx->async_ready = false;
++        }
+         VTDecompressionSessionInvalidate(videotoolbox->session);
+         CFRelease(videotoolbox->session);
+         videotoolbox->session = NULL;
+@@ -565,6 +775,8 @@ static int videotoolbox_buffer_create(AVCodecContext *avctx, AVFrame *frame)
+         CVPixelBufferRelease(ref->pixbuf);
+     ref->pixbuf = vtctx->frame;
+     vtctx->frame = NULL;
++    ref->downscaled = videotoolbox_downscale_factor(avctx) > 1 &&
++                      (width != avctx->width || height != avctx->height);
+ 
+     // Old API code path.
+     if (!vtctx->cached_hw_frames_ctx)
+@@ -674,7 +886,8 @@ static CFDataRef videotoolbox_esds_extradata_create(AVCodecContext *avctx)
+ 
+ static CMSampleBufferRef videotoolbox_sample_buffer_create(CMFormatDescriptionRef fmt_desc,
+                                                            void *buffer,
+-                                                           int size)
++                                                           int size,
++                                                           int copy)
+ {
+     OSStatus status;
+     CMBlockBufferRef  block_buf;
+@@ -683,6 +896,15 @@ static CMSampleBufferRef videotoolbox_sample_buffer_create(CMFormatDescriptionRe
+     block_buf  = NULL;
+     sample_buf = NULL;
+ 
++    if (copy) {
++        /* The data must outlive the call that submits it (asynchronous
++         * decode): the block buffer gets memory of its own. */
++        status = CMBlockBufferCreateWithMemoryBlock(kCFAllocatorDefault, NULL, size,
++                                                    kCFAllocatorDefault, NULL, 0, size,
++                                                    kCMBlockBufferAssureMemoryNowFlag, &block_buf);
++        if (!status)
++            status = CMBlockBufferReplaceDataBytes(buffer, block_buf, 0, size);
++    } else
+     status = CMBlockBufferCreateWithMemoryBlock(kCFAllocatorDefault,// structureAllocator
+                                                 buffer,             // memoryBlock
+                                                 size,               // blockLength
+@@ -724,6 +946,25 @@ static void videotoolbox_decoder_callback(void *opaque,
+ {
+     VTContext *vtctx = opaque;
+ 
++    if (sourceFrameRefCon) {
++        /* Asynchronous submission: the picture goes into the frame's slot. */
++        AVBufferRef *ref  = sourceFrameRefCon;
++        VTAsyncSlot *slot = (VTAsyncSlot *)ref->data;
++
++        // kVTVideoDecoderReferenceMissingErr, as below
++        if (!image_buffer && status != -17694)
++            vtctx->reconfig_needed = true;
++
++        pthread_mutex_lock(&slot->lock);
++        slot->status = status;
++        slot->pixbuf = image_buffer ? CVPixelBufferRetain(image_buffer) : NULL;
++        slot->done   = 1;
++        pthread_cond_signal(&slot->cond);
++        pthread_mutex_unlock(&slot->lock);
++        av_buffer_unref(&ref);
++        return;
++    }
++
+     if (vtctx->frame) {
+         CVPixelBufferRelease(vtctx->frame);
+         vtctx->frame = NULL;
+@@ -752,18 +993,25 @@ static OSStatus videotoolbox_session_decode_frame(AVCodecContext *avctx)
+ 
+     sample_buf = videotoolbox_sample_buffer_create(videotoolbox->cm_fmt_desc,
+                                                    vtctx->bitstream,
+-                                                   vtctx->bitstream_size);
++                                                   vtctx->bitstream_size, 0);
+ 
+     if (!sample_buf)
+         return -1;
+ 
++    /* decodeFlags is 0: neither kVTDecodeFrame_EnableAsynchronousDecompression
++     * nor kVTDecodeFrame_EnableTemporalProcessing. VideoToolbox documents that
++     * in this case "the decompression shall complete and your output callback
++     * function will be called before VTDecompressionSessionDecodeFrame returns"
++     * (VTDecompressionSession.h). There is therefore no asynchronous or delayed
++     * frame to wait for afterwards, and no call to
++     * VTDecompressionSessionWaitForAsynchronousFrames() here: with the hardware
++     * decoders, which run in a helper process of the system, that call was one
++     * more synchronous message round trip to the helper for every frame. */
+     status = VTDecompressionSessionDecodeFrame(videotoolbox->session,
+                                                sample_buf,
+                                                0,       // decodeFlags
+                                                NULL,    // sourceFrameRefCon
+                                                0);      // infoFlagsOut
+-    if (status == noErr)
+-        status = VTDecompressionSessionWaitForAsynchronousFrames(videotoolbox->session);
+ 
+     CFRelease(sample_buf);
+ 
+@@ -911,6 +1159,9 @@ static int videotoolbox_start(AVCodecContext *avctx)
+     VTDecompressionOutputCallbackRecord decoder_cb;
+     CFDictionaryRef decoder_spec;
+     CFDictionaryRef buf_attr;
++    CFDictionaryRef source_rect;
++    int out_width, out_height;
++    int downscaled;
+ 
+     if (!videotoolbox) {
+         av_log(avctx, AV_LOG_ERROR, "hwaccel context is not set\n");
+@@ -985,6 +1236,19 @@ static int videotoolbox_start(AVCodecContext *avctx)
+         return -1;
+     }
+ 
++    out_width   = avctx->width;
++    out_height  = avctx->height;
++    source_rect = videotoolbox_downscale_geometry(avctx, &out_width, &out_height);
++    downscaled  = source_rect != NULL;
++    if (source_rect) {
++        /* decoder_spec doubles as the extensions of the format description:
++         * the clean aperture set here is what the session's transfer stage
++         * takes as the source rectangle (see the scaling mode set below). */
++        CFDictionarySetValue((CFMutableDictionaryRef)decoder_spec,
++                             kCMFormatDescriptionExtension_CleanAperture, source_rect);
++        CFRelease(source_rect);
++    }
++
+     videotoolbox->cm_fmt_desc = videotoolbox_format_desc_create(videotoolbox->cm_codec_type,
+                                                                 decoder_spec,
+                                                                 avctx->width,
+@@ -997,8 +1261,8 @@ static int videotoolbox_start(AVCodecContext *avctx)
+         return -1;
+     }
+ 
+-    buf_attr = videotoolbox_buffer_attributes_create(avctx->width,
+-                                                     avctx->height,
++    buf_attr = videotoolbox_buffer_attributes_create(out_width,
++                                                     out_height,
+                                                      videotoolbox->cv_pix_fmt_type);
+ 
+     decoder_cb.decompressionOutputCallback = videotoolbox_decoder_callback;
+@@ -1033,6 +1297,25 @@ static int videotoolbox_start(AVCodecContext *avctx)
+         av_log(avctx, AV_LOG_VERBOSE, "VideoToolbox reported invalid data.\n");
+         return AVERROR_INVALIDDATA;
+     case 0:
++        if (downscaled) {
++            /* Scale the source rectangle, not the whole picture, to the
++             * output. If the session refuses, the pictures are still valid,
++             * only not aligned as described above: say so. */
++            const void *key   = kVTPixelTransferPropertyKey_ScalingMode;
++            const void *value = kVTScalingMode_CropSourceToCleanAperture;
++            CFDictionaryRef transfer = CFDictionaryCreate(kCFAllocatorDefault, &key, &value, 1,
++                                                          &kCFTypeDictionaryKeyCallBacks,
++                                                          &kCFTypeDictionaryValueCallBacks);
++            status = transfer ? VTSessionSetProperty(videotoolbox->session,
++                                                     kVTDecompressionPropertyKey_PixelTransferProperties,
++                                                     transfer) : -1;
++            if (transfer)
++                CFRelease(transfer);
++            if (status != noErr)
++                av_log(avctx, AV_LOG_WARNING,
++                       "VideoToolbox decoder: source rectangle not accepted (%d), reduced pictures are not aligned\n",
++                       (int)status);
++        }
+         return 0;
+     default:
+         av_log(avctx, AV_LOG_VERBOSE, "Unknown VideoToolbox session creation error %d\n", (int)status);
+@@ -1053,6 +1336,77 @@ static const char *videotoolbox_error_string(OSStatus status)
+     return "unknown";
+ }
+ 
++static int videotoolbox_async_wanted(AVCodecContext *avctx)
++{
++    switch (avctx->codec_id) {
++#if CONFIG_H264_VIDEOTOOLBOX_HWACCEL
++    case AV_CODEC_ID_H264:
++        return ((const H264Context *)avctx->priv_data)->vt_async;
++#endif
++#if CONFIG_HEVC_VIDEOTOOLBOX_HWACCEL
++    case AV_CODEC_ID_HEVC:
++        return ((const HEVCContext *)avctx->priv_data)->vt_async;
++#endif
++    default:
++        return 0;
++    }
++}
++
++/* Hand the frame to the session without waiting for its picture; see VTAsyncSlot. */
++static int videotoolbox_async_submit(AVCodecContext *avctx, AVFrame *frame)
++{
++    AVVideotoolboxContext *videotoolbox = videotoolbox_get_context(avctx);
++    VTContext *vtctx = avctx->internal->hwaccel_priv_data;
++    VTHWFrame *ref;
++    AVBufferRef *slot, *cb_ref;
++    CMSampleBufferRef sample_buf;
++    OSStatus status;
++
++    if (!frame->buf[0] || frame->data[3]) {
++        av_log(avctx, AV_LOG_ERROR, "videotoolbox: invalid state\n");
++        av_frame_unref(frame);
++        return AVERROR_EXTERNAL;
++    }
++    ref = (VTHWFrame *)frame->buf[0]->data;
++
++    slot       = videotoolbox_async_slot_alloc();
++    cb_ref     = slot ? av_buffer_ref(slot) : NULL;
++    sample_buf = cb_ref ? videotoolbox_sample_buffer_create(videotoolbox->cm_fmt_desc,
++                                                            vtctx->bitstream,
++                                                            vtctx->bitstream_size, 1) : NULL;
++    if (!sample_buf) {
++        av_buffer_unref(&cb_ref);
++        av_buffer_unref(&slot);
++        return AVERROR(ENOMEM);
++    }
++
++    status = VTDecompressionSessionDecodeFrame(videotoolbox->session,
++                                               sample_buf,
++                                               kVTDecodeFrame_EnableAsynchronousDecompression,
++                                               cb_ref,  // sourceFrameRefCon, released by the callback
++                                               NULL);   // infoFlagsOut
++    CFRelease(sample_buf);
++    if (status != noErr) {
++        /* "If an error is returned from this function, there will be no callback." */
++        av_buffer_unref(&cb_ref);
++        av_buffer_unref(&slot);
++        if (status == kVTVideoDecoderMalfunctionErr || status == kVTInvalidSessionErr)
++            vtctx->reconfig_needed = true;
++        av_log(avctx, AV_LOG_ERROR, "Failed to decode frame (%s, %d)\n", videotoolbox_error_string(status), (int)status);
++        return AVERROR_UNKNOWN;
++    }
++
++    av_buffer_unref(&ref->async);
++    ref->async = slot;
++    av_buffer_unref(&ref->hw_frames_ctx);
++    ref->hw_frames_ctx = av_buffer_ref(vtctx->cached_hw_frames_ctx);
++    if (!ref->hw_frames_ctx)
++        return AVERROR(ENOMEM);
++    ref->downscaled = videotoolbox_downscale_factor(avctx) > 1;
++
++    return 0;
++}
++
+ int ff_videotoolbox_common_end_frame(AVCodecContext *avctx, AVFrame *frame)
+ {
+     OSStatus status;
+@@ -1071,6 +1425,9 @@ int ff_videotoolbox_common_end_frame(AVCodecContext *avctx, AVFrame *frame)
+     if (!videotoolbox->session || !vtctx->bitstream || !vtctx->bitstream_size)
+         return AVERROR_INVALIDDATA;
+ 
++    if (vtctx->async_ready)
++        return videotoolbox_async_submit(avctx, frame);
++
+     status = videotoolbox_session_decode_frame(avctx);
+     if (status != noErr) {
+         if (status == kVTVideoDecoderMalfunctionErr || status == kVTInvalidSessionErr)
+@@ -1082,7 +1439,13 @@ int ff_videotoolbox_common_end_frame(AVCodecContext *avctx, AVFrame *frame)
+     if (!vtctx->frame)
+         return AVERROR_UNKNOWN;
+ 
+-    return videotoolbox_buffer_create(avctx, frame);
++    status = videotoolbox_buffer_create(avctx, frame);
++    /* The first frame of a session is decoded synchronously: it fixes the
++     * frames context to what the session really delivers. From then on
++     * frames may be submitted asynchronously (option vt_async). */
++    if (!status && vtctx->cached_hw_frames_ctx && videotoolbox_async_wanted(avctx))
++        vtctx->async_ready = true;
++    return status;
+ }
+ 
+ static int videotoolbox_h264_end_frame(AVCodecContext *avctx)
+@@ -1395,6 +1758,10 @@ const FFHWAccel ff_h263_videotoolbox_hwaccel = {
+ };
+ 
+ const FFHWAccel ff_hevc_videotoolbox_hwaccel = {
++    /* The session and everything the hwaccel touches belong to the decoder
++     * (hw_device_ctx / hw_frames_ctx API); frame threads may therefore decode
++     * while the caller is outside the decoder, as with VAAPI. */
++    .caps_internal  = HWACCEL_CAP_ASYNC_SAFE,
+     .p.name         = "hevc_videotoolbox",
+     .p.type         = AVMEDIA_TYPE_VIDEO,
+     .p.id           = AV_CODEC_ID_HEVC,
+@@ -1411,6 +1778,10 @@ const FFHWAccel ff_hevc_videotoolbox_hwaccel = {
+ };
+ 
+ const FFHWAccel ff_h264_videotoolbox_hwaccel = {
++    /* The session and everything the hwaccel touches belong to the decoder
++     * (hw_device_ctx / hw_frames_ctx API); frame threads may therefore decode
++     * while the caller is outside the decoder, as with VAAPI. */
++    .caps_internal  = HWACCEL_CAP_ASYNC_SAFE,
+     .p.name         = "h264_videotoolbox",
+     .p.type         = AVMEDIA_TYPE_VIDEO,
+     .p.id           = AV_CODEC_ID_H264,
+diff --git a/libavcodec/vt_internal.h b/libavcodec/vt_internal.h
+index b1eb073..85c932a 100644
+--- a/libavcodec/vt_internal.h
++++ b/libavcodec/vt_internal.h
+@@ -46,6 +46,11 @@ typedef struct VTContext {
+     uint8_t                     sps[3];
+     bool                        reconfig_needed;
+ 
++    // The current session has decoded a frame synchronously (so the frames
++    // context is settled) and option vt_async is on: frames are submitted
++    // asynchronously and picked up when they leave the decoder.
++    bool                        async_ready;
++
+     void *logctx;
+ } VTContext;
+ 
+diff --git a/nova/lineages/vt/journal/001-vt-decode-drop-redundant-wait.md b/nova/lineages/vt/journal/001-vt-decode-drop-redundant-wait.md
+index f6ee49d..e6e23ab 100644
+--- a/nova/lineages/vt/journal/001-vt-decode-drop-redundant-wait.md
++++ b/nova/lineages/vt/journal/001-vt-decode-drop-redundant-wait.md
+@@ -41,10 +41,24 @@
+ - 放弃标准：任何任务输出不同、帧数不符或解码报错（说明“返回前已出帧”的保证在这条远程解码路径上不成立）；或墙钟 / 辅助进程 CPU 反而上升。
+ 
+ ## 改动
+-（评估之后填写）
++`libavcodec/videotoolbox.c` 的 `videotoolbox_session_decode_frame()`：删掉 `VTDecompressionSessionDecodeFrame` 之后的
++`VTDecompressionSessionWaitForAsynchronousFrames` 调用，并用注释写明为什么可以不等（头文件的保证）。一处改动，没有新选项，
++对所有走 VideoToolbox 硬解的调用方生效（规则 8：这是改变了默认行为的源码改动；输出不变，少一次往返）。
++
++## 测量计划的调整（看到第一批结果之后写）
++- probe-0134-vt 是在机器不安静时测的（别的进程占 2.69 个核，P 簇被拉到 2.6 GHz），墙钟和 CPU 秒不能与 probe-0121-vt 比；
++  只有指令数可比（`tools/probecmp.py`）。
++- 单独为 001 排的完整 t1（t1-0135-vt）在安静闸门下一直没有开始，已撤回（WITHDRAWN，不是一次评估）。
++  001 的“完整 t1”改为与 002 的源码一起跑一次：002 的选项默认关闭，对 sheet / web / nc_social 来说两棵树的差别只有 001 这一处，
++  所以那一次完整 t1 同样能回答判据 (1)(2)，少烧一个作业的热。
+ 
+ ## 结果
+-（评估之后填写）
++- 只做测量的 run：probe-0121-vt、probe-0122-vt（改动前，nc_ingest 的构成与调用栈）；probe-0134-vt（改动后，机器不安静）；
++  t1-0133-vt（未改的树上 nc_ingest 的重新测量：5.1 J，rel 0.668，±8 %，noisy）。
++- probe-0134-vt 对 probe-0121-vt，每次循环的指令数（不受频率影响）：`VTDecoderXPCService` 0.945 → 0.934 G（−1.2 %），
++  其中 `sharedRootQueue` 线程 0.316 → 0.306 G（−3 %）；ffmpeg 的 `av:hevc:df*` 0.252 → 0.253 G（不变）；ffmpeg 合计 6.738 → 6.707 G。
++  avd0 中断每次循环 127 + 253 → 125 + 250。
++- 完整 t1：（待补）
+ 
+ ## 分析
+ （评估之后填写）
+diff --git a/nova/lineages/vt/notebook.md b/nova/lineages/vt/notebook.md
+index fa7633a..9f43f95 100644
+--- a/nova/lineages/vt/notebook.md
++++ b/nova/lineages/vt/notebook.md
+@@ -1,7 +1,50 @@
+ # vt 谱系笔记
+ 
+-1. 当前最优：尚无（起点 nova）
+-2. 已确认有效的机制：
+-3. 已确认无效或有害的做法：
+-4. 对 FFmpeg / 负载行为的事实性观察：
+-5. 未解决的问题和下一步候选假设：
++范围（R1）：任务 `nc_ingest` 在 `normal` 档的 recipe，以及它用到的 FFmpeg VideoToolbox 路径（硬解胶水 `libavcodec/videotoolbox.c`、
++硬编 `videotoolboxenc.c`、硬件帧传输 `libavutil/hwcontext_videotoolbox.c`、`ffmpeg` 程序驱动它们的方式）。这些源码也被 `sheet`、`web`、
++`nc_social` 用到：源码改动保留前必须跑完整 t1。预算五个迭代。标记：【已测】= 评估器 / 探针给出的数；【推断】= 没有测量支持。
++
++## 1. 当前最优
++尚无保留的改动（起点 = `nova` 0c07201）。参考：t1-0119-ref1（总分 0.2857 ± 0.0230；nc_ingest 5.2 J，rel 0.683，±28 %，noisy）；
++nc_ingest 单独重测 t1-0133-vt：5.1 J，rel 0.668，±8 %，仍标 noisy（机器主人在用机器，idle 约 6 W）。R0 的安静测量是 4.6 / 4.7 J。
++
++## 2. 已确认有效的机制
++（暂无）
++
++## 3. 已确认无效或有害的做法
++（暂无；R0 已确立而不必重测的见 `nova/lineages/nc/notebook.md` 第 3 节：编码器 / 解码器的省电提示在后台 QoS 下 < 4 %，
++`hwmap` 代替拷回无收益，硬件缩放直接出代理因取样位置偏移而违规。）
++
++## 4. 对 FFmpeg / 负载行为的事实性观察
++### 4.1 nc_ingest 一次执行的能量去向（probe-0121-vt，15 次循环 13.14 s，每次循环 0.876 s，整机高于空闲 4.75 J）【已测】
++| 块 | 每次循环 J | 份额 | 说明 |
++|---|---|---|---|
++| 内存侧（DCS0 + DRAM0 + AMCC0） | 1.73 | 36.5 % | 最大的一块；DRAM 频率档 F2 占 56 %，F5–F8 合计 26 %（空闲时 F1 98 %） |
++| S 簇（Super） | 1.00 | 21 % | 其中记到线程上的只有 0.41 J，几乎全是两个 VT 辅助进程；簇有 63.5 % 的时间开着，平均只有 0.49 核在忙、2.9 GHz |
++| P 簇 | 0.66 | 14 % | ffmpeg 自己（后台 QoS，1.4 GHz）：19.8 CPU 秒 / 8.1 J，即每次循环 1.32 CPU 秒只花 0.54 J |
++| 不在任何 Energy Model 通道 | 0.74 | 15.5 % | |
++| fabric | 0.41 | 8.7 % | |
++| 媒体引擎 AVE0 + MSR0 | 0.21 | 4.3 % | 硬件块本身很便宜 |
++- **ffmpeg 进程自己的 CPU 能量只占整机增量的 11 %**。进程内再怎么省（swscale 占其 CPU 的 56 %，拷回 memmove 12 %，AAC 编码 6 %），上限就是这 0.5 J。
++- **两个辅助进程** `VTDecoderXPCService`（每次循环 0.130 CPU 秒 / 0.20 J）和 `VTEncoderXPCService`（0.077 CPU 秒 / 0.21 J）由 launchd 拉起，
++  不在进程树里，**不受 `taskpolicy -c background` 钳制**：线程是固定优先级（`sharedRootQueue.47` = 47，`AVDFrameReceiver` = 53，`AVE_UCRecv` = 97），
++  跑在 S 簇 2.7–3.9 GHz，每 CPU 秒 2–4 J（ffmpeg 在 P 簇是 0.41 J）。它们用 16 % 的 CPU 秒花掉了与整个 ffmpeg 进程相当的 CPU 能量，
++  并且把 S 簇和 DRAM 频率档一起拉起来。每个 ffmpeg 进程各带一对新的辅助进程（进程启动本身：解码侧主线程约 27 ms、编码侧 19 ms，都在 S 簇）。
++- 硬件块活跃份额：AVE0/1 69 %，AVD 27 %，MSR0/1 16 % / 13.5 %；中断：scaler0/1 各 3750（每帧 2 次），avd0 1905 + 3795。
++
++### 4.2 解码一帧在客户端是怎么走的（probe-0122-vt 的调用栈，采样使时间膨胀，只取份额）【已测】
++- `ff_videotoolbox_common_end_frame` → `VTDecompressionSessionDecodeFrame`（decodeFlags = 0）→ `RemoteVideoDecoder_DecodeFrameWithOptions`：
++  (a) 把样本序列化进 XPC 消息，(b) `xpc_connection_send_message_with_reply_sync`（同步提交，878 个样本），(c) 在信号量上等这一帧被交回（1095 个样本）；
++  然后 FFmpeg 再调 `VTDecompressionSessionWaitForAsynchronousFrames` → `RemoteVideoDecoder_FinishDelayedFrames` → 又一次同步 XPC（81 个样本）。
++- 解码占 ffmpeg 进程墙钟样本的约 65 %：**解码是这条流水线的节拍**，每帧约 4.5 ms = 提交约 1.9 ms + 等出帧约 2.4 ms + 多余的往返约 0.2 ms。
++- 硬解不是 async-safe 的 hwaccel（`libavcodec/pthread_frame.c` 的 `async_lock`）：工作线程只有在调用方线程停在解码器里面时才能做硬解；
++  调用方（fftools 的 `dec0:0:hevc` 线程）在外面做拷回（每帧约 0.75 ms，1.4 GHz）时，下一帧的硬解不能开始。所以每帧周期 = 解码 + 拷回，串行。
++  `-threads 4` 的四个帧线程被互斥锁串行化，只增加线程间交接。
++- `libavutil/hwcontext.c` 的拷回缓冲已经走缓冲池（`transfer_buffer_alloc`），不是每帧新分配（`docs/ffmpeg-apple-map.md` 1.2 的那一条在 9.1 不成立）。
++
++### 4.3 评估器 / 构建
++- 改一个源文件的“增量”构建实测 63 s（与全量 59 s 相同）：每个不同的源码快照都是一次 1 分钟的 6 线程编译。诊断要攒成一个构建。
++- nc_ingest 单次 t1 的 ± 在安静时约 10 %（0.4 W × 用时 + 2 %），两次测量要差约 20 % 才算 resolved。小于这个量的效果只能靠探针里的分块能量和 CPU 秒佐证。
++
++## 5. 未解决的问题和下一步候选假设
++（见各迭代的日志；本节在每个迭代结束后重写）
+diff --git a/nova/recipes/nc_ingest.sh b/nova/recipes/nc_ingest.sh
+index e04021d..02ae96e 100644
+--- a/nova/recipes/nc_ingest.sh
++++ b/nova/recipes/nc_ingest.sh
+@@ -2,16 +2,35 @@
+ # nc_ingest: a camera clip -> what NovaCut keeps of it after import, in one decode pass:
+ # a 540p proxy (H.264 + AAC), a thumbnail strip (rgb24, one 160x90 frame per second),
+ # a luma strip (gray, 320x180 at 12 fps) and the audio as 16-bit PCM.
+-# Starting design: the arguments NovaCut's cli backend builds.
++#
++# Where the source is exactly 4 times the proxy (3840x2160 for 960x540), the hardware decoder is asked
++# to deliver the pictures already reduced (-vt_downscale 4): its output stage has to copy every picture
++# through the hardware scaler anyway, so the reduction costs no extra pass, and no 4K picture is ever
++# written out, copied to system memory or scaled by the CPU. The reduced picture is aligned with the
++# source like a software scaler's, at the price of its last two columns and rows (958x538): they are
++# filled by repeating the last column and row (pad + fillborders smear), so the proxy and both strips
++# keep their sizes. If that run fails (a source the hardware decoder does not take), or for any other
++# source size, the starting design's route is used: full-size download and libswscale's area filter.
++#
+ # The process runs under a background QoS clamp (taskpolicy -c background): its threads are placed on
+ # the efficiency-oriented cores at a low clock, which costs about a third of the energy for the same
+ # work and takes about a quarter longer.
+ set -eu
+-exec /usr/sbin/taskpolicy -c background nice -n 10 "$FFMPEG" -nostdin -hide_banner -v error -y -threads 4 -hwaccel videotoolbox -i "$SRC" \
+-  -filter_complex "[0:v:0]split=3[p][t][l];[p]scale=960:540:flags=area,format=nv12[pv];[t]fps=1/1:round=up,scale=160:90:flags=area,format=rgb24[tv];[l]fps=12:round=up,scale=320:180:flags=area:out_color_matrix=bt709:out_range=pc,format=gray[lv]" \
+-  -map "[pv]" -map 0:a:0 -c:v h264_videotoolbox -profile:v high -b:v 3M -g 13 -bf 0 -allow_sw 1 \
+-    -force_key_frames "expr:eq(mod(n,13),0)" -color_primaries bt709 -color_trc bt709 -colorspace bt709 -color_range tv \
+-    -c:a aac -b:a 128k -ac 2 -fps_mode passthrough -movflags +faststart "$NV_OUT/proxy.mp4" \
+-  -map "[tv]" -fps_mode passthrough -f rawvideo "$NV_OUT/tiles.rgb" \
+-  -map "[lv]" -fps_mode passthrough -f rawvideo "$NV_OUT/luma.y8" \
+-  -map 0:a:0 -vn -ac 2 -ar 48000 -c:a pcm_s16le "$NV_OUT/pcm-0.wav"
++PW=960; PH=540
++ingest() { # $1: decoder options; $2: filters from the decoded picture to [p][t][l] and the proxy picture [pv]
++  # shellcheck disable=SC2086
++  /usr/sbin/taskpolicy -c background nice -n 10 "$FFMPEG" -nostdin -hide_banner -v error -y -threads 4 -hwaccel videotoolbox $1 -i "$SRC" \
++    -filter_complex "$2;[t]fps=1/1:round=up,scale=160:90:flags=area,format=rgb24[tv];[l]fps=12:round=up,scale=320:180:flags=area:out_color_matrix=bt709:out_range=pc,format=gray[lv]" \
++    -map "[pv]" -map 0:a:0 -c:v h264_videotoolbox -profile:v high -b:v 3M -g 13 -bf 0 -allow_sw 1 \
++      -force_key_frames "expr:eq(mod(n,13),0)" -color_primaries bt709 -color_trc bt709 -colorspace bt709 -color_range tv \
++      -c:a aac -b:a 128k -ac 2 -fps_mode passthrough -movflags +faststart "$NV_OUT/proxy.mp4" \
++    -map "[tv]" -fps_mode passthrough -f rawvideo "$NV_OUT/tiles.rgb" \
++    -map "[lv]" -fps_mode passthrough -f rawvideo "$NV_OUT/luma.y8" \
++    -map 0:a:0 -vn -ac 2 -ar 48000 -c:a pcm_s16le "$NV_OUT/pcm-0.wav"
++}
++SIZE=$("$FFPROBE" -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0:s=x "$SRC" | sed -n 1p)
++if [ "$SIZE" = "$((PW * 4))x$((PH * 4))" ]; then
++  ingest "-vt_downscale 4" "[0:v:0]format=yuv420p,pad=$PW:$PH:0:0,fillborders=right=2:bottom=2:mode=smear,split=3[p][t][l];[p]format=nv12[pv]" && exit 0
++  echo "nc_ingest: reduced hardware decode failed, taking the full-size route" >&2
++fi
++ingest "" "[0:v:0]split=3[p][t][l];[p]scale=$PW:$PH:flags=area,format=nv12[pv]"

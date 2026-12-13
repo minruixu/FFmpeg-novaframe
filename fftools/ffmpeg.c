@@ -896,12 +896,159 @@ static int check_keyboard_interaction(int64_t cur_time)
 }
 
 /*
+ * -bg_share <percent> (ffmpeg-nova; off by default)
+ *
+ * Time-shares the process between the scheduling state its caller started it in and the
+ * macOS "background" state (PRIO_DARWIN_BG, what `taskpolicy -b` sets). In the background
+ * state macOS runs every thread of the process, including the threads libraries such as
+ * x264 create themselves, on one cluster of efficiency-tier cores at its lowest clock: the
+ * same instructions then need a fifth to a half of the energy and three to six times the
+ * time (measured on an M5 Max with x264 encodes; the more cores a job can use, the less it
+ * gains and the more time it loses). A job that may not take that long can still do part
+ * of its work there: with -bg_share 85 the process spends 85 % of its run time in the
+ * background state and 15 % in the caller's state, in alternating slices. No thread is
+ * made to wait and no work is skipped; only where and at which clock the work runs
+ * changes, so the output is what the same command produces without the option.
+ *
+ * The background state is more than a CPU setting: macOS also throttles the disk and
+ * network I/O of a process in it (setpriority(2), PRIO_DARWIN_BG), as it does for a process
+ * started with `taskpolicy -b`. A job that is limited by reading or writing rather than by
+ * computing loses more time than its share suggests.
+ *
+ * The main thread does the switching from the loop it already runs to print progress.
+ *
+ * -bg_period <ms>: nominal length of one background slice plus one foreground slice
+ * (default 400). Neither number below is tuned to an input; both follow from how the machine
+ * behaves:
+ *   400  long against the two delays that blur a slice - a cluster needs about 20 ms to go
+ *        from its lowest to its highest clock, and the timer that ends a background slice
+ *        fires 50 to 85 ms late - and short enough that a job of a few seconds still gets
+ *        its share. Shorter periods (100 and 50 ms) were tried once; every measurement of
+ *        them was disturbed by other processes, so nothing is known about them yet.
+ *   20   lower bound of the period: below the clusters' ramp-up time a foreground slice
+ *        would end before the cores it was meant to use have reached their clock.
+ *
+ * Not to be combined with a QoS clamp on the process (taskpolicy -c utility): measured, a
+ * clamped process that enters the background state while it runs keeps both efficiency
+ * clusters at a high clock, takes longer and saves next to nothing.
+ */
+#if HAVE_SYS_RESOURCE_H && defined(PRIO_DARWIN_PROCESS) && defined(PRIO_DARWIN_BG)
+#define BG_SHARE_AVAILABLE 1
+#else
+#define BG_SHARE_AVAILABLE 0
+#endif
+
+typedef struct BgShare {
+    int     share;        ///< percent of the time in the background state; 0 = not in use
+    int     in_bg;        ///< the process is in the background state now
+    int64_t slice_start;  ///< when the current slice began
+    int64_t slice_end;    ///< when the current slice is to end; INT64_MAX = never
+    int64_t nb_slices[2]; ///< finished slices, [0] foreground, [1] background
+    int64_t slice_us[2];  ///< their total length in microseconds
+} BgShare;
+
+/* Planned length of a background slice, in microseconds. */
+static int64_t bg_share_bg_slice(const BgShare *bs)
+{
+    return FFMAX(bg_period, 20) * INT64_C(1000) * bs->share / 100;
+}
+
+static void bg_share_state(BgShare *bs, int bg)
+{
+#if BG_SHARE_AVAILABLE
+    if (setpriority(PRIO_DARWIN_PROCESS, 0, bg ? PRIO_DARWIN_BG : 0) < 0) {
+        av_log(NULL, AV_LOG_WARNING, "-bg_share: cannot change the scheduling state: %s\n",
+               strerror(errno));
+        bs->share = 0;
+        return;
+    }
+#endif
+    bs->in_bg = bg;
+}
+
+static void bg_share_start(BgShare *bs, int64_t now)
+{
+    memset(bs, 0, sizeof(*bs));
+    if (bg_share <= 0)
+        return;
+#if BG_SHARE_AVAILABLE
+    /* A caller that already put the process into the background state has made its choice:
+     * leaving that state for part of the time would undo it. */
+    if (getpriority(PRIO_DARWIN_PROCESS, 0) == 1) {
+        av_log(NULL, AV_LOG_VERBOSE, "-bg_share: the process is already in the background "
+               "state, leaving it there\n");
+        return;
+    }
+    bs->share       = FFMIN(bg_share, 100);
+    bs->slice_start = now;
+    bs->slice_end   = bs->share == 100 ? INT64_MAX :
+                      now + bg_share_bg_slice(bs);
+    bg_share_state(bs, 1);
+#else
+    av_log(NULL, AV_LOG_WARNING, "-bg_share has no effect on this system\n");
+#endif
+}
+
+/* Called whenever the main loop wakes up; switches the state when the current slice is over. */
+static void bg_share_tick(BgShare *bs, int64_t now)
+{
+    if (!bs->share || now < bs->slice_end)
+        return;
+
+    bs->nb_slices[bs->in_bg]++;
+    bs->slice_us[bs->in_bg] += now - bs->slice_start;
+
+    if (bs->in_bg) {
+        /* The foreground slice is sized from the background slice as it really was, not as
+         * it was planned: timers of a process in the background state fire late, and the
+         * share is the thing to keep. */
+        int64_t bg_len = now - bs->slice_start;
+        bg_share_state(bs, 0);
+        if (!bs->share)     /* the switch failed: the option is out of use from here on */
+            return;
+        bs->slice_end = now + bg_len * (100 - bs->share) / bs->share;
+    } else {
+        bg_share_state(bs, 1);
+        if (!bs->share)
+            return;
+        bs->slice_end = now + bg_share_bg_slice(bs);
+    }
+    bs->slice_start = now;
+}
+
+/* How long the main loop may sleep before the next switch is due. */
+static int64_t bg_share_timeout(const BgShare *bs, int64_t now, int64_t timeout)
+{
+    if (!bs->share || bs->slice_end == INT64_MAX)
+        return timeout;
+    return FFMIN(timeout, FFMAX(bs->slice_end - now, 1000));
+}
+
+/* Back to the caller's state for the end of the job (unless the share is the whole time). */
+static void bg_share_stop(BgShare *bs)
+{
+    if (bs->share && bs->share < 100) {
+        /* How long the slices really were: timers of a process in the background state can
+         * fire late, so this is the way to see whether a short -bg_period is being kept. */
+        av_log(NULL, AV_LOG_VERBOSE, "-bg_share %d: %"PRId64" background slices of %.1f ms "
+               "(planned %.1f ms), %"PRId64" foreground slices of %.1f ms\n", bs->share,
+               bs->nb_slices[1], bs->slice_us[1] / (1000.0 * FFMAX(bs->nb_slices[1], 1)),
+               bg_share_bg_slice(bs) / 1000.0,
+               bs->nb_slices[0], bs->slice_us[0] / (1000.0 * FFMAX(bs->nb_slices[0], 1)));
+        if (bs->in_bg)
+            bg_share_state(bs, 0);
+    }
+    bs->share = 0;
+}
+
+/*
  * The following code is the main loop of the file converter
  */
 static int transcode(Scheduler *sch)
 {
     int ret = 0;
     int64_t timer_start, transcode_ts = 0;
+    BgShare bs;
 
     print_stream_maps();
 
@@ -916,9 +1063,13 @@ static int transcode(Scheduler *sch)
     }
 
     timer_start = av_gettime_relative();
+    bg_share_start(&bs, timer_start);
 
-    while (!sch_wait(sch, stats_period, &transcode_ts)) {
+    while (!sch_wait(sch, bg_share_timeout(&bs, av_gettime_relative(), stats_period),
+                     &transcode_ts)) {
         int64_t cur_time= av_gettime_relative();
+
+        bg_share_tick(&bs, cur_time);
 
         if (received_nb_signals)
             break;
@@ -931,6 +1082,8 @@ static int transcode(Scheduler *sch)
         /* dump report by using the output first video and audio streams */
         print_report(0, timer_start, cur_time, transcode_ts);
     }
+
+    bg_share_stop(&bs);
 
     ret = sch_stop(sch, &transcode_ts);
 

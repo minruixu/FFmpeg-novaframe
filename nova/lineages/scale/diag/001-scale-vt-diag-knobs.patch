@@ -1,0 +1,245 @@
+diff --git a/libavfilter/vf_scale_vt.c b/libavfilter/vf_scale_vt.c
+index 0ff4904..64578f6 100644
+--- a/libavfilter/vf_scale_vt.c
++++ b/libavfilter/vf_scale_vt.c
+@@ -18,10 +18,12 @@
+  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
+  */
+ 
++#include <string.h>
+ #include <VideoToolbox/VideoToolbox.h>
+ 
+ #include "libavutil/hwcontext.h"
+ #include "libavutil/hwcontext_videotoolbox.h"
++#include "libavutil/mem.h"
+ #include "libavutil/opt.h"
+ #include "libavutil/pixdesc.h"
+ 
+@@ -44,8 +46,88 @@ typedef struct ScaleVtContext {
+     char *colour_primaries_string;
+     char *colour_transfer_string;
+     char *colour_matrix_string;
++
++    /* DIAGNOSTIC ONLY (scale #001): knobs to find out how the hardware scaler places its samples */
++    double diag_sx, diag_sy;      ///< displacement of the source window, in source pixels
++    double diag_dx, diag_dy;      ///< displacement of the destination window, in destination pixels
++    int    diag_shrink;           ///< source window made smaller by this many pixels on each side
++    int    diag_downsampling;     ///< -1 untouched, 0 decimate, 1 average
++    int    diag_dump;             ///< log the session's supported properties
++    char  *diag_prop_on;          ///< '+'-separated property names set to true
++    char  *diag_prop_off;         ///< '+'-separated property names set to false
++    char  *diag_query;            ///< '+'-separated property names read back after the first transfer
++    int    diag_queried;
++    int    diag_crop_rect;        ///< give the source window as the session property SourceCropRectangle
++    int    diag_normal;           ///< scaling mode Normal instead of CropSourceToCleanAperture
++    int    diag_rect_set;
+ } ScaleVtContext;
+ 
++static void diag_log_cf(void *log, const char *what, CFTypeRef obj)
++{
++    CFStringRef desc = obj ? CFCopyDescription(obj) : NULL;
++    if (desc) {
++        CFIndex size = CFStringGetMaximumSizeForEncoding(CFStringGetLength(desc), kCFStringEncodingUTF8) + 1;
++        char *buf = av_malloc(size);
++        if (buf && CFStringGetCString(desc, buf, size, kCFStringEncodingUTF8))
++            av_log(log, AV_LOG_INFO, "scale_vt diag %s: %s\n", what, buf);
++        av_free(buf);
++        CFRelease(desc);
++    } else {
++        av_log(log, AV_LOG_INFO, "scale_vt diag %s: (null)\n", what);
++    }
++}
++
++static void diag_set_props(AVFilterContext *avctx, const char *names, CFBooleanRef value)
++{
++    ScaleVtContext *s = avctx->priv;
++    const char *p = names;
++    while (p && *p) {
++        char name[128];
++        size_t len = strcspn(p, "+");
++        if (len && len < sizeof(name)) {
++            CFStringRef key;
++            OSStatus st;
++            memcpy(name, p, len);
++            name[len] = 0;
++            key = CFStringCreateWithCString(kCFAllocatorDefault, name, kCFStringEncodingUTF8);
++            st = VTSessionSetProperty(s->transfer, key, value);
++            av_log(avctx, AV_LOG_INFO, "scale_vt diag set %s=%d -> status %d\n", name, value == kCFBooleanTrue, (int)st);
++            CFRelease(key);
++        }
++        p += len;
++        if (*p)
++            p++;
++    }
++}
++
++static void diag_query_props(AVFilterContext *avctx, const char *names)
++{
++    ScaleVtContext *s = avctx->priv;
++    const char *p = names;
++    while (p && *p) {
++        char name[128];
++        size_t len = strcspn(p, "+");
++        if (len && len < sizeof(name)) {
++            CFStringRef key;
++            CFTypeRef value = NULL;
++            OSStatus st;
++            memcpy(name, p, len);
++            name[len] = 0;
++            key = CFStringCreateWithCString(kCFAllocatorDefault, name, kCFStringEncodingUTF8);
++            st = VTSessionCopyProperty(s->transfer, key, kCFAllocatorDefault, &value);
++            av_log(avctx, AV_LOG_INFO, "scale_vt diag query %s -> status %d\n", name, (int)st);
++            if (st == noErr)
++                diag_log_cf(avctx, name, value);
++            if (value)
++                CFRelease(value);
++            CFRelease(key);
++        }
++        p += len;
++        if (*p)
++            p++;
++    }
++}
++
+ static av_cold int scale_vt_init(AVFilterContext *avctx)
+ {
+     ScaleVtContext *s = avctx->priv;
+@@ -109,7 +191,26 @@ static av_cold int scale_vt_init(AVFilterContext *avctx)
+         VTSessionSetProperty(s->transfer, kVTPixelTransferPropertyKey_DestinationYCbCrMatrix, value);
+     }
+ 
+-    VTSessionSetProperty(s->transfer, kVTPixelTransferPropertyKey_ScalingMode, kVTScalingMode_CropSourceToCleanAperture);
++    VTSessionSetProperty(s->transfer, kVTPixelTransferPropertyKey_ScalingMode,
++                         s->diag_normal ? kVTScalingMode_Normal : kVTScalingMode_CropSourceToCleanAperture);
++
++    /* DIAGNOSTIC ONLY (scale #001) */
++    if (s->diag_downsampling >= 0) {
++        OSStatus st = VTSessionSetProperty(s->transfer, kVTPixelTransferPropertyKey_DownsamplingMode,
++                                           s->diag_downsampling ? kVTDownsamplingMode_Average : kVTDownsamplingMode_Decimate);
++        av_log(avctx, AV_LOG_INFO, "scale_vt diag set DownsamplingMode=%d -> status %d\n", s->diag_downsampling, (int)st);
++    }
++    diag_set_props(avctx, s->diag_prop_on,  kCFBooleanTrue);
++    diag_set_props(avctx, s->diag_prop_off, kCFBooleanFalse);
++    if (s->diag_dump) {
++        CFDictionaryRef supported = NULL;
++        OSStatus st = VTSessionCopySupportedPropertyDictionary(s->transfer, &supported);
++        av_log(avctx, AV_LOG_INFO, "scale_vt diag supported properties -> status %d\n", (int)st);
++        if (st == noErr && supported)
++            diag_log_cf(avctx, "supported", supported);
++        if (supported)
++            CFRelease(supported);
++    }
+ 
+     return 0;
+ }
+@@ -182,10 +283,22 @@ static int scale_vt_filter_frame(AVFilterLink *link, AVFrame *in)
+     // the crop width and crop height are relative to the center of the crop rect, not top left as normal.
+     left = in->crop_left - in->width / 2 + width / 2;
+     top = in->crop_top - in->height / 2 + height / 2;
++    if (!s->diag_crop_rect && (s->diag_sx != 0 || s->diag_sy != 0 || s->diag_shrink)) {
++        /* DIAGNOSTIC ONLY (scale #001): the same window, moved by a fraction of a pixel and/or made smaller */
++        double dwidth  = width  - 2 * s->diag_shrink;
++        double dheight = height - 2 * s->diag_shrink;
++        double dleft   = left + s->diag_sx;
++        double dtop    = top  + s->diag_sy;
++        crop_width_num = CFNumberCreate(kCFAllocatorDefault, kCFNumberDoubleType, &dwidth);
++        crop_height_num = CFNumberCreate(kCFAllocatorDefault, kCFNumberDoubleType, &dheight);
++        crop_offset_left_num = CFNumberCreate(kCFAllocatorDefault, kCFNumberDoubleType, &dleft);
++        crop_offset_top_num = CFNumberCreate(kCFAllocatorDefault, kCFNumberDoubleType, &dtop);
++    } else {
+     crop_width_num = CFNumberCreate(kCFAllocatorDefault, kCFNumberIntType, &width);
+     crop_height_num = CFNumberCreate(kCFAllocatorDefault, kCFNumberIntType, &height);
+     crop_offset_left_num = CFNumberCreate(kCFAllocatorDefault, kCFNumberIntType, &left);
+     crop_offset_top_num = CFNumberCreate(kCFAllocatorDefault, kCFNumberIntType, &top);
++    }
+ 
+     clean_aperture_keys[0] = kCVImageBufferCleanApertureWidthKey;
+     clean_aperture_keys[1] = kCVImageBufferCleanApertureHeightKey;
+@@ -211,10 +324,39 @@ static int scale_vt_filter_frame(AVFilterLink *link, AVFrame *in)
+ 
+     src = (CVPixelBufferRef)in->data[3];
+     dst = (CVPixelBufferRef)out->data[3];
++    if (s->diag_crop_rect && !s->diag_rect_set) {
++        /* DIAGNOSTIC ONLY (scale #001): the source window as a rectangle with its origin at the top left */
++        double rx = in->crop_left + s->diag_shrink + s->diag_sx;
++        double ry = in->crop_top  + s->diag_shrink + s->diag_sy;
++        double rw = width  - 2 * s->diag_shrink;
++        double rh = height - 2 * s->diag_shrink;
++        const void *rkeys[4] = { CFSTR("X"), CFSTR("Y"), CFSTR("Width"), CFSTR("Height") };
++        const void *rvalues[4];
++        CFDictionaryRef rect;
++        OSStatus st;
++        rvalues[0] = CFNumberCreate(kCFAllocatorDefault, kCFNumberDoubleType, &rx);
++        rvalues[1] = CFNumberCreate(kCFAllocatorDefault, kCFNumberDoubleType, &ry);
++        rvalues[2] = CFNumberCreate(kCFAllocatorDefault, kCFNumberDoubleType, &rw);
++        rvalues[3] = CFNumberCreate(kCFAllocatorDefault, kCFNumberDoubleType, &rh);
++        rect = CFDictionaryCreate(kCFAllocatorDefault, rkeys, rvalues, 4,
++                                  &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
++        st = VTSessionSetProperty(s->transfer, CFSTR("SourceCropRectangle"), rect);
++        av_log(ctx, AV_LOG_INFO, "scale_vt diag set SourceCropRectangle %g,%g %gx%g -> status %d\n", rx, ry, rw, rh, (int)st);
++        for (int i = 0; i < 4; i++)
++            CFRelease(rvalues[i]);
++        CFRelease(rect);
++        s->diag_rect_set = 1;
++    }
++    if (!s->diag_crop_rect && !s->diag_normal)
+     CVBufferSetAttachment(src, kCVImageBufferCleanApertureKey,
+                            source_clean_aperture, kCVAttachmentMode_ShouldPropagate);
+     ret = VTPixelTransferSessionTransferImage(s->transfer, src, dst);
+     CFRelease(source_clean_aperture);
++    if (s->diag_query && !s->diag_queried) {
++        s->diag_queried = 1;
++        av_log(ctx, AV_LOG_INFO, "scale_vt diag first transfer -> status %d\n", ret);
++        diag_query_props(ctx, s->diag_query);
++    }
+     if (ret != noErr) {
+         av_log(ctx, AV_LOG_ERROR, "transfer image failed, %d\n", ret);
+         ret = AVERROR_EXTERNAL;
+@@ -263,6 +405,27 @@ static int scale_vt_config_output(AVFilterLink *outlink)
+         outlink->sample_aspect_ratio = inlink->sample_aspect_ratio;
+     }
+ 
++    if (s->diag_dx != 0 || s->diag_dy != 0) {
++        /* DIAGNOSTIC ONLY (scale #001): the destination window moved by a fraction of a pixel */
++        double dw = outlink->w, dh = outlink->h;
++        const void *keys[4] = { kCVImageBufferCleanApertureWidthKey, kCVImageBufferCleanApertureHeightKey,
++                                kCVImageBufferCleanApertureHorizontalOffsetKey, kCVImageBufferCleanApertureVerticalOffsetKey };
++        const void *values[4];
++        CFDictionaryRef dict;
++        OSStatus st;
++        values[0] = CFNumberCreate(kCFAllocatorDefault, kCFNumberDoubleType, &dw);
++        values[1] = CFNumberCreate(kCFAllocatorDefault, kCFNumberDoubleType, &dh);
++        values[2] = CFNumberCreate(kCFAllocatorDefault, kCFNumberDoubleType, &s->diag_dx);
++        values[3] = CFNumberCreate(kCFAllocatorDefault, kCFNumberDoubleType, &s->diag_dy);
++        dict = CFDictionaryCreate(kCFAllocatorDefault, keys, values, 4,
++                                  &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
++        st = VTSessionSetProperty(s->transfer, kVTPixelTransferPropertyKey_DestinationCleanAperture, dict);
++        av_log(avctx, AV_LOG_INFO, "scale_vt diag set DestinationCleanAperture %g,%g -> status %d\n", s->diag_dx, s->diag_dy, (int)st);
++        for (int i = 0; i < 4; i++)
++            CFRelease(values[i]);
++        CFRelease(dict);
++    }
++
+     hw_frame_ctx_in = (AVHWFramesContext *)inl->hw_frames_ctx->data;
+ 
+     av_buffer_unref(&outl->hw_frames_ctx);
+@@ -302,6 +465,19 @@ static const AVOption scale_vt_options[] = {
+             OFFSET(colour_primaries_string), AV_OPT_TYPE_STRING, { .str = NULL }, .flags = FLAGS },
+     { "color_transfer", "Output colour transfer characteristics",
+             OFFSET(colour_transfer_string),  AV_OPT_TYPE_STRING, { .str = NULL }, .flags = FLAGS },
++    /* DIAGNOSTIC ONLY (scale #001) */
++    { "sx", "diag: source window displacement x (source pixels)", OFFSET(diag_sx), AV_OPT_TYPE_DOUBLE, { .dbl = 0 }, -64, 64, FLAGS },
++    { "sy", "diag: source window displacement y (source pixels)", OFFSET(diag_sy), AV_OPT_TYPE_DOUBLE, { .dbl = 0 }, -64, 64, FLAGS },
++    { "dx", "diag: destination window displacement x (destination pixels)", OFFSET(diag_dx), AV_OPT_TYPE_DOUBLE, { .dbl = 0 }, -64, 64, FLAGS },
++    { "dy", "diag: destination window displacement y (destination pixels)", OFFSET(diag_dy), AV_OPT_TYPE_DOUBLE, { .dbl = 0 }, -64, 64, FLAGS },
++    { "shrink", "diag: source window smaller by this many pixels on each side", OFFSET(diag_shrink), AV_OPT_TYPE_INT, { .i64 = 0 }, 0, 64, FLAGS },
++    { "downsampling", "diag: -1 untouched, 0 decimate, 1 average", OFFSET(diag_downsampling), AV_OPT_TYPE_INT, { .i64 = -1 }, -1, 1, FLAGS },
++    { "dump", "diag: log the supported properties", OFFSET(diag_dump), AV_OPT_TYPE_BOOL, { .i64 = 0 }, 0, 1, FLAGS },
++    { "prop_on", "diag: '+'-separated properties set to true", OFFSET(diag_prop_on), AV_OPT_TYPE_STRING, { .str = NULL }, .flags = FLAGS },
++    { "prop_off", "diag: '+'-separated properties set to false", OFFSET(diag_prop_off), AV_OPT_TYPE_STRING, { .str = NULL }, .flags = FLAGS },
++    { "query", "diag: '+'-separated properties read back after the first transfer", OFFSET(diag_query), AV_OPT_TYPE_STRING, { .str = NULL }, .flags = FLAGS },
++    { "crop_rect", "diag: give the source window as the property SourceCropRectangle", OFFSET(diag_crop_rect), AV_OPT_TYPE_BOOL, { .i64 = 0 }, 0, 1, FLAGS },
++    { "normal", "diag: scaling mode Normal, no clean aperture attached", OFFSET(diag_normal), AV_OPT_TYPE_BOOL, { .i64 = 0 }, 0, 1, FLAGS },
+     { NULL },
+ };
+ 

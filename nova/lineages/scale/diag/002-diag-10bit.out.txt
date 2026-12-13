@@ -1,0 +1,19 @@
+DIAG source: hevc,Main 10,3840,2160,yuv420p10le
+DIAG ten_plain | scale_vt=1920:1080:optimal_coefs=1
+DIAG ten_plain result: h264,High,1920,1080,yuv420p,8
+DIAG ten_nv12 | scale_vt=1920:1080:optimal_coefs=1:format=nv12
+DIAG ten_nv12 result: h264,High,1920,1080,yuv420p,8
+DIAG ten_sw | scale=1920:1080:flags=bicubic,format=nv12
+DIAG ten_sw result: h264,High,1920,1080,yuv420p,8
+DIAG eight_plain | scale_vt=1920:1080:optimal_coefs=1
+DIAG eight_plain result: h264,High,1920,1080,yuv420p,8
+DIAG eight_nv12 | scale_vt=1920:1080:optimal_coefs=1:format=nv12
+DIAG eight_nv12 result: h264,High,1920,1080,yuv420p,8
+DIAG 8-bit: outputs DIFFER
+DIAG psnr 10-bit, optimal + format=nv12 against copy-back + swscale
+[Parsed_psnr_9 @ 0x76f1021140] PSNR y:50.070241 u:50.896679 v:55.081189 average:50.740308 min:50.368565 max:51.184628
+DIAG psnr 8-bit, optimal + format=nv12 against copy-back + swscale
+[Parsed_psnr_9 @ 0x74cf0215c0] PSNR y:53.892294 u:54.854206 v:54.782805 average:54.179587 min:53.038913 max:55.661400
+DIAG psnr 8-bit, optimal against copy-back + swscale
+[Parsed_psnr_9 @ 0x74d30215c0] PSNR y:53.892294 u:54.854206 v:54.782805 average:54.179587 min:53.038913 max:55.661400
+

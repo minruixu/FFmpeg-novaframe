@@ -757,13 +757,20 @@ static OSStatus videotoolbox_session_decode_frame(AVCodecContext *avctx)
     if (!sample_buf)
         return -1;
 
+    /* decodeFlags is 0: neither kVTDecodeFrame_EnableAsynchronousDecompression
+     * nor kVTDecodeFrame_EnableTemporalProcessing. VideoToolbox documents that
+     * in this case "the decompression shall complete and your output callback
+     * function will be called before VTDecompressionSessionDecodeFrame returns"
+     * (VTDecompressionSession.h). There is therefore no asynchronous or delayed
+     * frame to wait for afterwards, and no call to
+     * VTDecompressionSessionWaitForAsynchronousFrames() here: with the hardware
+     * decoders, which run in a helper process of the system, that call was one
+     * more synchronous message round trip to the helper for every frame. */
     status = VTDecompressionSessionDecodeFrame(videotoolbox->session,
                                                sample_buf,
                                                0,       // decodeFlags
                                                NULL,    // sourceFrameRefCon
                                                0);      // infoFlagsOut
-    if (status == noErr)
-        status = VTDecompressionSessionWaitForAsynchronousFrames(videotoolbox->session);
 
     CFRelease(sample_buf);
 
@@ -791,9 +798,36 @@ static CMVideoFormatDescriptionRef videotoolbox_format_desc_create(CMVideoCodecT
     return cm_fmt_desc;
 }
 
+/**
+ * The attributes of the buffers the decompression session delivers.
+ *
+ * @param opengl_compat ask for buffers that are guaranteed to be usable as
+ *                      OpenGL textures.
+ *
+ * That guarantee is expensive. The pictures a hardware decoder produces are
+ * IOSurface-backed buffers of exactly the format and layout asked for here,
+ * but they do not carry the OpenGL compatibility attribute. If it is asked
+ * for, VideoToolbox finds the decoder's buffer pool incompatible with the
+ * client's (kVTDecompressionPropertyKey_PixelBufferPoolIsShared reads false),
+ * keeps two pools, and copies every decoded picture from one to the other
+ * through the hardware scaler: one transfer pass per frame that changes
+ * neither format nor size. Without it the session hands out the decoder's own
+ * buffers (measured on Apple M5 Max / macOS 27 for HEVC and H.264; lineage vt,
+ * run t0-0180-vt). It is therefore only asked for on the legacy
+ * hwaccel_context API, whose callers may predate anything but OpenGL; callers
+ * of the hw_device_ctx / hw_frames_ctx API get the decoder's buffers. Those are
+ * the decoder's output pictures: they are to be read, not written to. FFmpeg's
+ * own consumers only read them (the copy back to memory, hwdownload, scale_vt,
+ * transpose_vt, the VideoToolbox encoders). The one way to write into them from
+ * a filter graph is hwmap in its default mode, which maps for reading and
+ * writing: a graph that maps a decoded picture and then modifies it in place
+ * (rather than mapping with mode=read) would alter a picture the decoder may
+ * still use as a reference.
+ */
 static CFDictionaryRef videotoolbox_buffer_attributes_create(int width,
                                                              int height,
-                                                             OSType pix_fmt)
+                                                             OSType pix_fmt,
+                                                             int opengl_compat)
 {
     CFMutableDictionaryRef buffer_attributes;
     CFMutableDictionaryRef io_surface_properties;
@@ -822,7 +856,8 @@ static CFDictionaryRef videotoolbox_buffer_attributes_create(int width,
 #if TARGET_OS_IPHONE
     CFDictionarySetValue(buffer_attributes, kCVPixelBufferOpenGLESCompatibilityKey, kCFBooleanTrue);
 #else
-    CFDictionarySetValue(buffer_attributes, kCVPixelBufferIOSurfaceOpenGLTextureCompatibilityKey, kCFBooleanTrue);
+    if (opengl_compat)
+        CFDictionarySetValue(buffer_attributes, kCVPixelBufferIOSurfaceOpenGLTextureCompatibilityKey, kCFBooleanTrue);
 #endif
 
     CFRelease(io_surface_properties);
@@ -997,9 +1032,17 @@ static int videotoolbox_start(AVCodecContext *avctx)
         return -1;
     }
 
-    buf_attr = videotoolbox_buffer_attributes_create(avctx->width,
-                                                     avctx->height,
-                                                     videotoolbox->cv_pix_fmt_type);
+    {
+        /* vt_ctx is only set when the session belongs to the decoder
+         * (hw_device_ctx / hw_frames_ctx API), see ff_videotoolbox_common_init(). */
+        const VTContext *vtctx = avctx->internal->hwaccel_priv_data;
+        int legacy_api = !vtctx || !vtctx->vt_ctx;
+
+        buf_attr = videotoolbox_buffer_attributes_create(avctx->width,
+                                                         avctx->height,
+                                                         videotoolbox->cv_pix_fmt_type,
+                                                         legacy_api);
+    }
 
     decoder_cb.decompressionOutputCallback = videotoolbox_decoder_callback;
     decoder_cb.decompressionOutputRefCon   = avctx->internal->hwaccel_priv_data;
@@ -1033,6 +1076,20 @@ static int videotoolbox_start(AVCodecContext *avctx)
         av_log(avctx, AV_LOG_VERBOSE, "VideoToolbox reported invalid data.\n");
         return AVERROR_INVALIDDATA;
     case 0:
+        if (av_log_get_level() >= AV_LOG_VERBOSE) {
+            /* Says whether every picture costs a transfer pass (see
+             * videotoolbox_buffer_attributes_create()). Asked only when it
+             * will be printed: the question is a round trip to the decoder. */
+            CFBooleanRef shared = NULL;
+            if (VTSessionCopyProperty(videotoolbox->session,
+                                      kVTDecompressionPropertyKey_PixelBufferPoolIsShared,
+                                      kCFAllocatorDefault, &shared) == noErr && shared) {
+                av_log(avctx, AV_LOG_VERBOSE, "VideoToolbox decoder: %s\n",
+                       CFBooleanGetValue(shared) ? "delivering the decoder's own buffers"
+                                                 : "separate buffer pool, one transfer pass per picture");
+                CFRelease(shared);
+            }
+        }
         return 0;
     default:
         av_log(avctx, AV_LOG_VERBOSE, "Unknown VideoToolbox session creation error %d\n", (int)status);

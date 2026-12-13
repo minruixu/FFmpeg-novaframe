@@ -44,6 +44,9 @@ typedef struct ScaleVtContext {
     char *colour_primaries_string;
     char *colour_transfer_string;
     char *colour_matrix_string;
+
+    int optimal_coefs;
+    enum AVPixelFormat format;
 } ScaleVtContext;
 
 static av_cold int scale_vt_init(AVFilterContext *avctx)
@@ -110,6 +113,29 @@ static av_cold int scale_vt_init(AVFilterContext *avctx)
     }
 
     VTSessionSetProperty(s->transfer, kVTPixelTransferPropertyKey_ScalingMode, kVTScalingMode_CropSourceToCleanAperture);
+
+    if (s->optimal_coefs) {
+        /* The hardware scaler has two coefficient sets. The default one places the first sample
+         * of the output grid on the top left pixel of the source window, i.e. (ratio - 1) / 2
+         * source pixels up-left of where a centre-aligned scaler such as swscale samples, and
+         * its kernel is coarse: its luma is 41 dB from swscale's bicubic when halving a
+         * picture, 36 dB when quartering it. The other set is centre-aligned with a kernel
+         * close to lanczos: 54 dB from swscale's bicubic (57 dB from its lanczos) when halving,
+         * 47 dB when quartering; a 1:1 transfer leaves the luma untouched with either set.
+         * (Measured on an M5 Max, macOS 27.2; nova/lineages/scale/journal/001 and 002.)
+         *
+         * The property that selects it is not declared in VTPixelTransferProperties.h. The
+         * SDK's VideoToolbox.tbd exports kVTPixelTransferPropertyKey_UseOptimalMSRCoefficients;
+         * the string below is that key's value. A session that does not know a property answers
+         * kVTPropertyNotSupportedErr, and the filter then fails instead of silently delivering
+         * the displaced picture. */
+        ret = VTSessionSetProperty(s->transfer, CFSTR("UseOptimalMSRCoefficients"), kCFBooleanTrue);
+        if (ret != noErr) {
+            av_log(avctx, AV_LOG_ERROR,
+                   "The system refused the optimal coefficient set of the hardware scaler, %d\n", ret);
+            return AVERROR(ENOSYS);
+        }
+    }
 
     return 0;
 }
@@ -269,7 +295,9 @@ static int scale_vt_config_output(AVFilterLink *outlink)
     outl->hw_frames_ctx = av_hwframe_ctx_alloc(hw_frame_ctx_in->device_ref);
     hw_frame_ctx_out = (AVHWFramesContext *)outl->hw_frames_ctx->data;
     hw_frame_ctx_out->format = AV_PIX_FMT_VIDEOTOOLBOX;
-    hw_frame_ctx_out->sw_format = hw_frame_ctx_in->sw_format;
+    /* The transfer session converts between pixel formats as well; the destination buffers
+     * decide. Without the option the output keeps the input's format, as before. */
+    hw_frame_ctx_out->sw_format = s->format != AV_PIX_FMT_NONE ? s->format : hw_frame_ctx_in->sw_format;
     hw_frame_ctx_out->width = outlink->w;
     hw_frame_ctx_out->height = outlink->h;
     ((AVVTFramesContext *)hw_frame_ctx_out->hwctx)->color_range = ((AVVTFramesContext *)hw_frame_ctx_in->hwctx)->color_range;
@@ -302,6 +330,10 @@ static const AVOption scale_vt_options[] = {
             OFFSET(colour_primaries_string), AV_OPT_TYPE_STRING, { .str = NULL }, .flags = FLAGS },
     { "color_transfer", "Output colour transfer characteristics",
             OFFSET(colour_transfer_string),  AV_OPT_TYPE_STRING, { .str = NULL }, .flags = FLAGS },
+    { "optimal_coefs", "Use the hardware scaler's centre-aligned, lanczos-like coefficient set instead of its default one",
+            OFFSET(optimal_coefs), AV_OPT_TYPE_BOOL, { .i64 = 0 }, 0, 1, .flags = FLAGS },
+    { "format", "Output pixel format of the hardware frames (default: the input's)",
+            OFFSET(format), AV_OPT_TYPE_PIXEL_FMT, { .i64 = AV_PIX_FMT_NONE }, INT_MIN, INT_MAX, .flags = FLAGS },
     { NULL },
 };
 

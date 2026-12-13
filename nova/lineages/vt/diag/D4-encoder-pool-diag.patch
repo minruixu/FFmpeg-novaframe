@@ -1,0 +1,37 @@
+diff --git a/libavcodec/videotoolboxenc.c b/libavcodec/videotoolboxenc.c
+index 36a08d0..53cd1a3 100644
+--- a/libavcodec/videotoolboxenc.c
++++ b/libavcodec/videotoolboxenc.c
+@@ -1704,6 +1704,32 @@ static int vtenc_create_encoder(AVCodecContext   *avctx,
+         return AVERROR_EXTERNAL;
+     }
+ 
++    { /* NV-DIAG (temporary, lineage vt D4): does the encoder share its pixel buffer pool with the client? */
++        extern char *getenv(const char *);
++        if (getenv("NV_VT_DIAG")) {
++            CFBooleanRef shared = NULL;
++            CFTypeRef hw = NULL;
++            CVPixelBufferPoolRef pool = VTCompressionSessionGetPixelBufferPool(vtctx->session);
++            OSStatus st = VTSessionCopyProperty(vtctx->session, kVTCompressionPropertyKey_PixelBufferPoolIsShared, NULL, &shared);
++            char buf[1500] = "";
++            if (pool) {
++                CFStringRef d = CFCopyDescription(CVPixelBufferPoolGetPixelBufferAttributes(pool));
++                if (d) {
++                    CFStringGetCString(d, buf, sizeof(buf), kCFStringEncodingUTF8);
++                    CFRelease(d);
++                }
++                for (char *c = buf; *c; c++)
++                    if (*c == '\n') *c = ' ';
++            }
++            VTSessionCopyProperty(vtctx->session, kVTCompressionPropertyKey_UsingHardwareAcceleratedVideoEncoder, NULL, &hw);
++            av_log(avctx, AV_LOG_WARNING, "NVDIAG encoder pix_fmt %d PixelBufferPoolIsShared: status %d value %d; hardware %d; client pool: %s\n",
++                   avctx->pix_fmt, (int)st, shared ? (int)CFBooleanGetValue(shared) : -1,
++                   hw ? (int)CFBooleanGetValue(hw) : -1, pool ? buf : "none");
++            if (shared) CFRelease(shared);
++            if (hw) CFRelease(hw);
++        }
++    }
++
+     return 0;
+ }
+ 

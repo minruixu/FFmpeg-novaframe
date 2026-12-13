@@ -1,0 +1,256 @@
+diff --git a/libavcodec/videotoolbox.c b/libavcodec/videotoolbox.c
+index 8df8a32..8e5c2ae 100644
+--- a/libavcodec/videotoolbox.c
++++ b/libavcodec/videotoolbox.c
+@@ -69,6 +69,164 @@ typedef struct VTHWFrame {
+     AVBufferRef *hw_frames_ctx;
+ } VTHWFrame;
+ 
++
++/* ===== NV-DIAG (temporary instrument of lineage vt, never merged) =====
++ * Environment:
++ *   NV_VT_DIAG=1          log session properties and the first delivered buffer
++ *   NV_VT_OUT=WxH         destination buffer size asked from the session
++ *   NV_VT_CA=w:h:ho:vo    clean aperture put on the format description
++ *   NV_VT_CA_RAT=1        ... written with the *Rational keys (denominator 1000)
++ *   NV_VT_MODE=crop|normal|letterbox|trim   pixel transfer scaling mode
++ *   NV_VT_DCA=w:h:ho:vo   destination clean aperture of the pixel transfer
++ */
++#include <stdlib.h>
++#include <stdio.h>
++#include <string.h>
++#include <math.h>
++
++static void nv_cf_str(CFTypeRef v, char *buf, size_t size)
++{
++    CFStringRef d;
++    buf[0] = 0;
++    if (!v) {
++        snprintf(buf, size, "(null)");
++        return;
++    }
++    d = CFGetTypeID(v) == CFStringGetTypeID() ? CFRetain(v) : CFCopyDescription(v);
++    if (d) {
++        if (!CFStringGetCString(d, buf, size, kCFStringEncodingUTF8))
++            snprintf(buf, size, "(unprintable)");
++        CFRelease(d);
++    }
++}
++
++static CFDictionaryRef nv_clap_from_env(const char *name, int rational)
++{
++    const char *e = getenv(name);
++    double v[4];
++    CFStringRef keys[4];
++    CFTypeRef vals[4];
++    CFDictionaryRef d;
++    int i;
++
++    if (!e || sscanf(e, "%lf:%lf:%lf:%lf", &v[0], &v[1], &v[2], &v[3]) != 4)
++        return NULL;
++    if (rational) {
++        keys[0] = kCMFormatDescriptionKey_CleanApertureWidthRational;
++        keys[1] = kCMFormatDescriptionKey_CleanApertureHeightRational;
++        keys[2] = kCMFormatDescriptionKey_CleanApertureHorizontalOffsetRational;
++        keys[3] = kCMFormatDescriptionKey_CleanApertureVerticalOffsetRational;
++    } else {
++        keys[0] = kCVImageBufferCleanApertureWidthKey;
++        keys[1] = kCVImageBufferCleanApertureHeightKey;
++        keys[2] = kCVImageBufferCleanApertureHorizontalOffsetKey;
++        keys[3] = kCVImageBufferCleanApertureVerticalOffsetKey;
++    }
++    for (i = 0; i < 4; i++) {
++        if (rational) {
++            int num = (int)lrint(v[i] * 1000), den = 1000;
++            CFNumberRef n[2];
++            n[0] = CFNumberCreate(NULL, kCFNumberIntType, &num);
++            n[1] = CFNumberCreate(NULL, kCFNumberIntType, &den);
++            vals[i] = CFArrayCreate(NULL, (const void **)n, 2, &kCFTypeArrayCallBacks);
++            CFRelease(n[0]);
++            CFRelease(n[1]);
++        } else {
++            vals[i] = CFNumberCreate(NULL, kCFNumberDoubleType, &v[i]);
++        }
++    }
++    d = CFDictionaryCreate(NULL, (const void **)keys, (const void **)vals, 4,
++                           &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
++    for (i = 0; i < 4; i++)
++        CFRelease(vals[i]);
++    return d;
++}
++
++static void nv_log_prop(AVCodecContext *avctx, VTDecompressionSessionRef s, CFStringRef key, const char *name)
++{
++    CFTypeRef v = NULL;
++    char buf[2048];
++    OSStatus st = VTSessionCopyProperty(s, key, NULL, &v);
++    nv_cf_str(v, buf, sizeof(buf));
++    for (char *c = buf; *c; c++)
++        if (*c == '\n') *c = ' ';
++    av_log(avctx, AV_LOG_WARNING, "NVDIAG prop %s: status %d value %s\n", name, (int)st, buf);
++    if (v)
++        CFRelease(v);
++}
++
++static void nv_keys_applier(const void *key, const void *value, void *ctx)
++{
++    char buf[256];
++    nv_cf_str(key, buf, sizeof(buf));
++    av_log(ctx, AV_LOG_WARNING, "NVDIAG supported key: %s\n", buf);
++}
++
++static void nv_session_setup(AVCodecContext *avctx, VTDecompressionSessionRef s)
++{
++    const char *mode = getenv("NV_VT_MODE");
++    CFDictionaryRef dca = nv_clap_from_env("NV_VT_DCA", 0);
++
++    if (mode || dca) {
++        CFMutableDictionaryRef pt = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks,
++                                                              &kCFTypeDictionaryValueCallBacks);
++        OSStatus st;
++        if (mode) {
++            CFStringRef m = !strcmp(mode, "crop")      ? kVTScalingMode_CropSourceToCleanAperture :
++                            !strcmp(mode, "letterbox") ? kVTScalingMode_Letterbox :
++                            !strcmp(mode, "trim")      ? kVTScalingMode_Trim : kVTScalingMode_Normal;
++            CFDictionarySetValue(pt, kVTPixelTransferPropertyKey_ScalingMode, m);
++        }
++        if (dca)
++            CFDictionarySetValue(pt, kVTPixelTransferPropertyKey_DestinationCleanAperture, dca);
++        st = VTSessionSetProperty(s, kVTDecompressionPropertyKey_PixelTransferProperties, pt);
++        av_log(avctx, AV_LOG_WARNING, "NVDIAG set PixelTransferProperties (mode %s, dca %s): status %d\n",
++               mode ? mode : "-", dca ? getenv("NV_VT_DCA") : "-", (int)st);
++        CFRelease(pt);
++    }
++    if (dca)
++        CFRelease(dca);
++
++    if (getenv("NV_VT_DIAG")) {
++        CFDictionaryRef sup = NULL;
++        nv_log_prop(avctx, s, kVTDecompressionPropertyKey_PixelBufferPoolIsShared, "PixelBufferPoolIsShared");
++        nv_log_prop(avctx, s, kVTDecompressionPropertyKey_UsingHardwareAcceleratedVideoDecoder, "UsingHardwareAcceleratedVideoDecoder");
++        nv_log_prop(avctx, s, kVTDecompressionPropertyKey_SupportedPixelFormatsOrderedByPerformance, "SupportedPixelFormatsOrderedByPerformance");
++        nv_log_prop(avctx, s, kVTDecompressionPropertyKey_SupportedPixelFormatsOrderedByQuality, "SupportedPixelFormatsOrderedByQuality");
++        nv_log_prop(avctx, s, kVTDecompressionPropertyKey_PixelFormatsWithReducedResolutionSupport, "PixelFormatsWithReducedResolutionSupport");
++        nv_log_prop(avctx, s, kVTDecompressionPropertyKey_PixelTransferProperties, "PixelTransferProperties");
++        nv_log_prop(avctx, s, kVTDecompressionPropertyKey_RealTime, "RealTime");
++        nv_log_prop(avctx, s, kVTDecompressionPropertyKey_ThreadCount, "ThreadCount");
++        if (VTSessionCopySupportedPropertyDictionary(s, &sup) == noErr && sup) {
++            CFDictionaryApplyFunction(sup, nv_keys_applier, avctx);
++            CFRelease(sup);
++        }
++    }
++}
++
++static void nv_log_first_buffer(AVCodecContext *avctx, CVPixelBufferRef pixbuf)
++{
++    static int done;
++    char buf[1024];
++    CFTypeRef clap;
++    OSType f;
++    if (done || !getenv("NV_VT_DIAG"))
++        return;
++    done = 1;
++    f = CVPixelBufferGetPixelFormatType(pixbuf);
++    clap = CVBufferCopyAttachment(pixbuf, kCVImageBufferCleanApertureKey, NULL);
++    nv_cf_str(clap, buf, sizeof(buf));
++    for (char *c = buf; *c; c++)
++        if (*c == '\n') *c = ' ';
++    av_log(avctx, AV_LOG_WARNING, "NVDIAG first buffer: %dx%d format %c%c%c%c planes %d iosurface %d clap %s\n",
++           (int)CVPixelBufferGetWidth(pixbuf), (int)CVPixelBufferGetHeight(pixbuf),
++           (int)(f >> 24) & 255, (int)(f >> 16) & 255, (int)(f >> 8) & 255, (int)f & 255,
++           (int)CVPixelBufferGetPlaneCount(pixbuf), CVPixelBufferGetIOSurface(pixbuf) != NULL, buf);
++    if (clap)
++        CFRelease(clap);
++}
++/* ===== end of NV-DIAG helpers ===== */
++
+ static void videotoolbox_buffer_release(void *opaque, uint8_t *data)
+ {
+     VTHWFrame *ref = (VTHWFrame *)data;
+@@ -134,6 +292,11 @@ static int videotoolbox_postproc_frame(void *avctx, AVFrame *frame)
+     frame->crop_top = 0;
+     frame->crop_bottom = 0;
+ 
++    if (getenv("NV_VT_OUT")) { /* NV-DIAG */
++        frame->width  = CVPixelBufferGetWidth(ref->pixbuf);
++        frame->height = CVPixelBufferGetHeight(ref->pixbuf);
++    }
++
+     if ((ret = av_vt_pixbuf_set_attachments(avctx, ref->pixbuf, frame)) < 0)
+         return ret;
+ 
+@@ -565,6 +728,7 @@ static int videotoolbox_buffer_create(AVCodecContext *avctx, AVFrame *frame)
+         CVPixelBufferRelease(ref->pixbuf);
+     ref->pixbuf = vtctx->frame;
+     vtctx->frame = NULL;
++    nv_log_first_buffer(avctx, ref->pixbuf); /* NV-DIAG */
+ 
+     // Old API code path.
+     if (!vtctx->cached_hw_frames_ctx)
+@@ -757,13 +921,20 @@ static OSStatus videotoolbox_session_decode_frame(AVCodecContext *avctx)
+     if (!sample_buf)
+         return -1;
+ 
++    /* decodeFlags is 0: neither kVTDecodeFrame_EnableAsynchronousDecompression
++     * nor kVTDecodeFrame_EnableTemporalProcessing. VideoToolbox documents that
++     * in this case "the decompression shall complete and your output callback
++     * function will be called before VTDecompressionSessionDecodeFrame returns"
++     * (VTDecompressionSession.h). There is therefore no asynchronous or delayed
++     * frame to wait for afterwards, and no call to
++     * VTDecompressionSessionWaitForAsynchronousFrames() here: with the hardware
++     * decoders, which run in a helper process of the system, that call was one
++     * more synchronous message round trip to the helper for every frame. */
+     status = VTDecompressionSessionDecodeFrame(videotoolbox->session,
+                                                sample_buf,
+                                                0,       // decodeFlags
+                                                NULL,    // sourceFrameRefCon
+                                                0);      // infoFlagsOut
+-    if (status == noErr)
+-        status = VTDecompressionSessionWaitForAsynchronousFrames(videotoolbox->session);
+ 
+     CFRelease(sample_buf);
+ 
+@@ -985,6 +1156,17 @@ static int videotoolbox_start(AVCodecContext *avctx)
+         return -1;
+     }
+ 
++    { /* NV-DIAG */
++        CFDictionaryRef clap = nv_clap_from_env("NV_VT_CA", getenv("NV_VT_CA_RAT") != NULL);
++        if (clap) {
++            CFDictionarySetValue((CFMutableDictionaryRef)decoder_spec,
++                                 kCMFormatDescriptionExtension_CleanAperture, clap);
++            av_log(avctx, AV_LOG_WARNING, "NVDIAG format description clean aperture %s%s\n",
++                   getenv("NV_VT_CA"), getenv("NV_VT_CA_RAT") ? " (rational keys)" : "");
++            CFRelease(clap);
++        }
++    }
++
+     videotoolbox->cm_fmt_desc = videotoolbox_format_desc_create(videotoolbox->cm_codec_type,
+                                                                 decoder_spec,
+                                                                 avctx->width,
+@@ -997,9 +1179,14 @@ static int videotoolbox_start(AVCodecContext *avctx)
+         return -1;
+     }
+ 
+-    buf_attr = videotoolbox_buffer_attributes_create(avctx->width,
+-                                                     avctx->height,
+-                                                     videotoolbox->cv_pix_fmt_type);
++    { /* NV-DIAG */
++        int ow = avctx->width, oh = avctx->height;
++        const char *e = getenv("NV_VT_OUT");
++        if (e && sscanf(e, "%dx%d", &ow, &oh) == 2)
++            av_log(avctx, AV_LOG_WARNING, "NVDIAG asking for %dx%d output buffers (coded %dx%d)\n",
++                   ow, oh, avctx->width, avctx->height);
++        buf_attr = videotoolbox_buffer_attributes_create(ow, oh, videotoolbox->cv_pix_fmt_type);
++    }
+ 
+     decoder_cb.decompressionOutputCallback = videotoolbox_decoder_callback;
+     decoder_cb.decompressionOutputRefCon   = avctx->internal->hwaccel_priv_data;
+@@ -1033,6 +1220,7 @@ static int videotoolbox_start(AVCodecContext *avctx)
+         av_log(avctx, AV_LOG_VERBOSE, "VideoToolbox reported invalid data.\n");
+         return AVERROR_INVALIDDATA;
+     case 0:
++        nv_session_setup(avctx, videotoolbox->session); /* NV-DIAG */
+         return 0;
+     default:
+         av_log(avctx, AV_LOG_VERBOSE, "Unknown VideoToolbox session creation error %d\n", (int)status);

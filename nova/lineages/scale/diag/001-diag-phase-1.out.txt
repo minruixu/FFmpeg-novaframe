@@ -1,0 +1,269 @@
+DIAG full 0 | scale_vt=1920:1080:dump=1:query=MostRecentConversionType+MostRecentChainDescription+HardwareSupportsFractionalDimensions | sw scale=1920:1080:flags=bicubic
+[Parsed_scale_vt_1 @ 0x76a6c2c0c0] scale_vt diag supported properties -> status 0
+[Parsed_scale_vt_1 @ 0x76a6c2c0c0] scale_vt diag supported: {
+    CVImageBufferICCProfile =     {
+        ReadWriteStatus = ReadWrite;
+    };
+    DestinationCleanAperture =     {
+        ReadWriteStatus = ReadWrite;
+    };
+    DestinationColorPrimaries =     {
+        PropertyType = Enumeration;
+        ReadWriteStatus = ReadWrite;
+        SupportedValueList =         (
+            "ITU_R_709_2",
+            "EBU_3213",
+            "SMPTE_C",
+            P22,
+            "DCI_P3",
+            "P3_D65",
+            "ITU_R_2020"
+        );
+    };
+    DestinationPixelAspectRatio =     {
+        ReadWriteStatus = ReadWrite;
+    };
+    DestinationRectangle =     {
+        ReadWriteStatus = ReadWrite;
+    };
+    DestinationTransferFunction =     {
+        PropertyType = Enumeration;
+        ReadWriteStatus = ReadWrite;
+        SupportedValueList =         (
+            "ITU_R_709_2",
+            "SMPTE_240M_1995",
+            UseGamma,
+            "ITU_R_2020",
+            "SMPTE_ST_428_1",
+            "SMPTE_ST_2084_PQ",
+            "ITU_R_2100_HLG",
+            Linear
+        );
+    };
+    DestinationYCbCrMatrix =     {
+        PropertyType = Enumeration;
+        ReadWriteStatus = ReadWrite;
+        SupportedValueList =         (
+            "ITU_R_709_2",
+            "ITU_R_601_4",
+            "SMPTE_240M_1995",
+            "ITU_R_2020",
+            "DCI_P3",
+            "P3_D65"
+        );
+    };
+    DownsamplingMode =     {
+        PropertyType = Enumeration;
+        ReadWriteStatus = ReadWrite;
+        SupportedValueList =         (
+            Decimate,
+            Average
+        );
+    };
+    Label =     {
+        ReadWriteStatus = ReadWrite;
+    };
+    ScalingMode =     {
+        PropertyType = Enumeration;
+        ReadWriteStatus = ReadWrite;
+        SupportedValueList =         (
+            Normal,
+            CropSourceToCleanAperture,
+            Letterbox,
+            Trim
+        );
+    };
+    SourceCropRectangle =     {
+        ReadWriteStatus = ReadWrite;
+    };
+}
+Input #0, mov,mp4,m4a,3gp,3g2,mj2, from '/path/to/ffmpeg-nova-lab/data/inputs/micro/nc_social/in/src.mov':
+  Metadata:
+    major_brand     : qt  
+    minor_version   : 512
+    compatible_brands: qt  
+    encoder         : Lavf63.1.102
+  Duration: 00:00:01.01, start: 0.000000, bitrate: 36819 kb/s
+  Stream #0:0[0x1]: Video: hevc (Main) (hvc1 / 0x31637668), yuv420p(tv, bt709), 3840x2160, 36934 kb/s, 25 fps, 25 tbr, 19200 tbn (default)
+    Metadata:
+      handler_name    : Core Media Video
+      vendor_id       : FFMP
+      encoder         : HEVC
+  Stream #0:1[0x2]: Audio: aac (LC) (mp4a / 0x6134706D), 48000 Hz, stereo, fltp, 108 kb/s (default)
+    Metadata:
+      handler_name    : Core Media Audio
+      vendor_id       : [0][0][0][0]
+Stream mapping:
+  Stream #0:0 (hevc) -> split:default
+  psnr:default -> Stream #0:0 (wrapped_avframe)
+[Parsed_scale_vt_1 @ 0x76a6c2cfc0] scale_vt diag supported properties -> status 0
+[Parsed_scale_vt_1 @ 0x76a6c2cfc0] scale_vt diag supported: {
+    CVImageBufferICCProfile =     {
+        ReadWriteStatus = ReadWrite;
+    };
+    DestinationCleanAperture =     {
+        ReadWriteStatus = ReadWrite;
+    };
+    DestinationColorPrimaries =     {
+        PropertyType = Enumeration;
+        ReadWriteStatus = ReadWrite;
+        SupportedValueList =         (
+            "ITU_R_709_2",
+            "EBU_3213",
+            "SMPTE_C",
+            P22,
+            "DCI_P3",
+            "P3_D65",
+            "ITU_R_2020"
+        );
+    };
+    DestinationPixelAspectRatio =     {
+        ReadWriteStatus = ReadWrite;
+    };
+    DestinationRectangle =     {
+        ReadWriteStatus = ReadWrite;
+    };
+    DestinationTransferFunction =     {
+        PropertyType = Enumeration;
+        ReadWriteStatus = ReadWrite;
+        SupportedValueList =         (
+            "ITU_R_709_2",
+            "SMPTE_240M_1995",
+            UseGamma,
+            "ITU_R_2020",
+            "SMPTE_ST_428_1",
+            "SMPTE_ST_2084_PQ",
+            "ITU_R_2100_HLG",
+            Linear
+        );
+    };
+    DestinationYCbCrMatrix =     {
+        PropertyType = Enumeration;
+        ReadWriteStatus = ReadWrite;
+        SupportedValueList =         (
+            "ITU_R_709_2",
+            "ITU_R_601_4",
+            "SMPTE_240M_1995",
+            "ITU_R_2020",
+            "DCI_P3",
+            "P3_D65"
+        );
+    };
+    DownsamplingMode =     {
+        PropertyType = Enumeration;
+        ReadWriteStatus = ReadWrite;
+        SupportedValueList =         (
+            Decimate,
+            Average
+        );
+    };
+    Label =     {
+        ReadWriteStatus = ReadWrite;
+    };
+    ScalingMode =     {
+        PropertyType = Enumeration;
+        ReadWriteStatus = ReadWrite;
+        SupportedValueList =         (
+            Normal,
+            CropSourceToCleanAperture,
+            Letterbox,
+            Trim
+        );
+    };
+    SourceCropRectangle =     {
+        ReadWriteStatus = ReadWrite;
+    };
+}
+[Parsed_scale_vt_1 @ 0x76a6c2cfc0] scale_vt diag first transfer -> status 0
+[Parsed_scale_vt_1 @ 0x76a6c2cfc0] scale_vt diag query MostRecentConversionType -> status -12900
+[Parsed_scale_vt_1 @ 0x76a6c2cfc0] scale_vt diag query MostRecentChainDescription -> status -12900
+[Parsed_scale_vt_1 @ 0x76a6c2cfc0] scale_vt diag query HardwareSupportsFractionalDimensions -> status 0
+[Parsed_scale_vt_1 @ 0x76a6c2cfc0] scale_vt diag HardwareSupportsFractionalDimensions: <CFBoolean 0x200a3ab88 [0x200950fc8]>{value = true}
+Output #0, null, to 'pipe:':
+  Metadata:
+    encoder         : Lavf63.16.100
+  Stream #0:0: Video: wrapped_avframe, yuv420p(tv, bt709, progressive), 1920x1080, q=2-31, 200 kb/s, 25 fps, 25 tbn
+    Metadata:
+      encoder         : Lavc63.24.100 wrapped_avframe
+[Parsed_psnr_9 @ 0x76a6c2d5c0] PSNR y:41.046768 u:55.051754 v:54.949910 average:42.721175 min:41.395025 max:44.661832
+[out#0/null @ 0x76a6c2c900] video:2KiB audio:0KiB subtitle:0KiB other streams:0KiB global headers:0KiB muxing overhead: unknown
+frame=    5 fps=0.0 q=-0.0 Lsize=N/A time=00:00:00.20 bitrate=N/A speed=1.78x elapsed=0:00:00.11    
+DIAG full 0.5 | scale_vt=1920:1080:sx=0.5:sy=0.5:query=MostRecentConversionType | sw scale=1920:1080:flags=bicubic
+[Parsed_scale_vt_1 @ 0x791cc05d40] scale_vt diag first transfer -> status 0
+[Parsed_scale_vt_1 @ 0x791cc05d40] scale_vt diag query MostRecentConversionType -> status -12900
+[Parsed_psnr_9 @ 0x791cc058c0] PSNR y:41.046768 u:55.051754 v:54.949910 average:42.721175 min:41.395025 max:44.661832
+DIAG full 0.25 | scale_vt=1920:1080:sx=0.25:sy=0.25 | sw scale=1920:1080:flags=bicubic
+[Parsed_psnr_9 @ 0x788701de00] PSNR y:41.046768 u:55.051754 v:54.949910 average:42.721175 min:41.395025 max:44.661832
+DIAG full 0.375 | scale_vt=1920:1080:sx=0.375:sy=0.375 | sw scale=1920:1080:flags=bicubic
+[Parsed_psnr_9 @ 0x795accf900] PSNR y:41.046768 u:55.051754 v:54.949910 average:42.721175 min:41.395025 max:44.661832
+DIAG win 0 | scale_vt=1920:1080:shrink=2 | sw crop=iw-4:ih-4:2:2,scale=1920:1080:flags=bicubic
+[Parsed_psnr_10 @ 0x7526c05440] PSNR y:41.881156 u:54.109324 v:53.949447 average:43.511612 min:41.993582 max:45.917967
+DIAG win 0.25 | scale_vt=1920:1080:shrink=2:sx=0.25:sy=0.25 | sw crop=iw-4:ih-4:2:2,scale=1920:1080:flags=bicubic
+[Parsed_psnr_10 @ 0x756eccfa80] PSNR y:41.881156 u:54.109324 v:53.949447 average:43.511612 min:41.993582 max:45.917967
+DIAG win 0.375 | scale_vt=1920:1080:shrink=2:sx=0.375:sy=0.375 | sw crop=iw-4:ih-4:2:2,scale=1920:1080:flags=bicubic
+[Parsed_psnr_10 @ 0x7a3eccfa80] PSNR y:41.881156 u:54.109324 v:53.949447 average:43.511612 min:41.993582 max:45.917967
+DIAG win 0.5 | scale_vt=1920:1080:shrink=2:sx=0.5:sy=0.5 | sw crop=iw-4:ih-4:2:2,scale=1920:1080:flags=bicubic
+[Parsed_psnr_10 @ 0x794501dec0] PSNR y:41.881156 u:54.109324 v:53.949447 average:43.511612 min:41.993582 max:45.917967
+DIAG win 0.75 | scale_vt=1920:1080:shrink=2:sx=0.75:sy=0.75 | sw crop=iw-4:ih-4:2:2,scale=1920:1080:flags=bicubic
+[Parsed_psnr_10 @ 0x7b7cc29680] PSNR y:41.881156 u:54.109324 v:53.949447 average:43.511612 min:41.993582 max:45.917967
+DIAG win 1 | scale_vt=1920:1080:shrink=2:sx=1:sy=1 | sw crop=iw-4:ih-4:2:2,scale=1920:1080:flags=bicubic
+[Parsed_psnr_10 @ 0x76b301dec0] PSNR y:41.712841 u:54.106349 v:54.057486 average:43.349693 min:41.830908 max:45.764954
+DIAG win x0.5 | scale_vt=1920:1080:shrink=2:sx=0.5 | sw crop=iw-4:ih-4:2:2,scale=1920:1080:flags=bicubic
+[Parsed_psnr_10 @ 0x7c68c2d680] PSNR y:41.881156 u:54.109324 v:53.949447 average:43.511612 min:41.993582 max:45.917967
+DIAG win y0.5 | scale_vt=1920:1080:shrink=2:sy=0.5 | sw crop=iw-4:ih-4:2:2,scale=1920:1080:flags=bicubic
+[Parsed_psnr_10 @ 0x7866c05440] PSNR y:41.881156 u:54.109324 v:53.949447 average:43.511612 min:41.993582 max:45.917967
+DIAG win -0.5 | scale_vt=1920:1080:shrink=2:sx=-0.5:sy=-0.5 | sw crop=iw-4:ih-4:2:2,scale=1920:1080:flags=bicubic
+[Parsed_psnr_10 @ 0x78b8ccba80] PSNR y:33.437095 u:51.930688 v:50.977053 average:35.163654 min:33.728328 max:37.501910
+DIAG win 0.5 bilinear | scale_vt=1920:1080:shrink=2:sx=0.5:sy=0.5 | sw crop=iw-4:ih-4:2:2,scale=1920:1080:flags=bilinear
+[Parsed_psnr_10 @ 0x7874ccfa80] PSNR y:41.718205 u:54.123257 v:53.978708 average:43.354015 min:41.831393 max:45.767888
+DIAG win 0.5 area | scale_vt=1920:1080:shrink=2:sx=0.5:sy=0.5 | sw crop=iw-4:ih-4:2:2,scale=1920:1080:flags=area
+[Parsed_psnr_10 @ 0x798ec05440] PSNR y:41.833659 u:54.144601 v:54.001126 average:43.466785 min:41.953268 max:45.873571
+DIAG win 0.5 lanczos | scale_vt=1920:1080:shrink=2:sx=0.5:sy=0.5 | sw crop=iw-4:ih-4:2:2,scale=1920:1080:flags=lanczos
+[Parsed_psnr_10 @ 0x7973021ec0] PSNR y:41.711784 u:54.073157 v:53.903195 average:43.345976 min:41.796774 max:45.800622
+DIAG dst -0.25 | scale_vt=1920:1080:dx=-0.25:dy=-0.25 | sw scale=1920:1080:flags=bicubic
+[Parsed_scale_vt_1 @ 0x7624c28fc0] scale_vt diag set DestinationCleanAperture -0.25,-0.25 -> status 0
+[Parsed_psnr_9 @ 0x7624c295c0] PSNR y:41.046768 u:55.051754 v:54.949910 average:42.721175 min:41.395025 max:44.661832
+DIAG dst +0.25 | scale_vt=1920:1080:dx=0.25:dy=0.25 | sw scale=1920:1080:flags=bicubic
+[Parsed_scale_vt_1 @ 0x7c6eccf3c0] scale_vt diag set DestinationCleanAperture 0.25,0.25 -> status 0
+[Parsed_psnr_9 @ 0x7c6eccf9c0] PSNR y:41.046768 u:55.051754 v:54.949910 average:42.721175 min:41.395025 max:44.661832
+DIAG average | scale_vt=1920:1080:downsampling=1 | sw scale=1920:1080:flags=bicubic
+[Parsed_scale_vt_1 @ 0x76b101c0c0] scale_vt diag set DownsamplingMode=1 -> status 0
+[Parsed_scale_vt_1 @ 0x76b101d800] scale_vt diag set DownsamplingMode=1 -> status 0
+[Parsed_psnr_9 @ 0x76b101de00] PSNR y:41.046768 u:55.051754 v:54.949910 average:42.721175 min:41.395025 max:44.661832
+DIAG optimal 0 | scale_vt=1920:1080:prop_on=UseOptimalMSRCoefficients | sw scale=1920:1080:flags=bicubic
+[Parsed_scale_vt_1 @ 0x75d701c0c0] scale_vt diag set UseOptimalMSRCoefficients=1 -> status 0
+[Parsed_scale_vt_1 @ 0x75d701d800] scale_vt diag set UseOptimalMSRCoefficients=1 -> status 0
+[Parsed_psnr_9 @ 0x75d701de00] PSNR y:53.892294 u:54.854206 v:54.782805 average:54.179587 min:53.038913 max:55.661400
+DIAG optimal 0.5 | scale_vt=1920:1080:prop_on=UseOptimalMSRCoefficients:sx=0.5:sy=0.5 | sw scale=1920:1080:flags=bicubic
+[Parsed_scale_vt_1 @ 0x754101c0c0] scale_vt diag set UseOptimalMSRCoefficients=1 -> status 0
+[Parsed_scale_vt_1 @ 0x754101d800] scale_vt diag set UseOptimalMSRCoefficients=1 -> status 0
+[Parsed_psnr_9 @ 0x754101de00] PSNR y:53.892294 u:54.854206 v:54.782805 average:54.179587 min:53.038913 max:55.661400
+DIAG fullprec 0.5 | scale_vt=1920:1080:prop_off=ReducedPrecisionFractionalOffsets:sx=0.5:sy=0.5 | sw scale=1920:1080:flags=bicubic
+[Parsed_scale_vt_1 @ 0x77fec04540] scale_vt diag set ReducedPrecisionFractionalOffsets=0 -> status 0
+[Parsed_scale_vt_1 @ 0x77fec05d40] scale_vt diag set ReducedPrecisionFractionalOffsets=0 -> status 0
+[Parsed_psnr_9 @ 0x77fec058c0] PSNR y:41.046768 u:55.051754 v:54.949910 average:42.721175 min:41.395025 max:44.661832
+DIAG redprec 0.5 | scale_vt=1920:1080:prop_on=ReducedPrecisionFractionalOffsets:sx=0.5:sy=0.5 | sw scale=1920:1080:flags=bicubic
+[Parsed_scale_vt_1 @ 0x7a48c04540] scale_vt diag set ReducedPrecisionFractionalOffsets=1 -> status 0
+[Parsed_scale_vt_1 @ 0x7a48c05d40] scale_vt diag set ReducedPrecisionFractionalOffsets=1 -> status 0
+[Parsed_psnr_9 @ 0x7a48c058c0] PSNR y:41.046768 u:55.051754 v:54.949910 average:42.721175 min:41.395025 max:44.661832
+DIAG no hardware | scale_vt=1920:1080:prop_off=EnableHardwareAcceleratedTransfer:query=MostRecentConversionType | sw scale=1920:1080:flags=bicubic
+[Parsed_scale_vt_1 @ 0x7c44c04540] scale_vt diag set EnableHardwareAcceleratedTransfer=0 -> status 0
+[Parsed_scale_vt_1 @ 0x7c44c05d40] scale_vt diag set EnableHardwareAcceleratedTransfer=0 -> status 0
+[Parsed_scale_vt_1 @ 0x7c44c05d40] scale_vt diag first transfer -> status 0
+[Parsed_scale_vt_1 @ 0x7c44c05d40] scale_vt diag query MostRecentConversionType -> status -12900
+[Parsed_psnr_9 @ 0x7c44c058c0] PSNR y:57.138379 u:58.026876 v:57.473308 average:57.330194 min:56.216753 max:58.510533
+DIAG software only | scale_vt=1920:1080:prop_off=EnableHardwareAcceleratedTransfer+EnableGPUAcceleratedTransfer:query=MostRecentConversionType | sw scale=1920:1080:flags=bicubic
+[Parsed_scale_vt_1 @ 0x77b0c04540] scale_vt diag set EnableHardwareAcceleratedTransfer=0 -> status 0
+[Parsed_scale_vt_1 @ 0x77b0c04540] scale_vt diag set EnableGPUAcceleratedTransfer=0 -> status 0
+[Parsed_scale_vt_1 @ 0x77b0c05d40] scale_vt diag set EnableHardwareAcceleratedTransfer=0 -> status 0
+[Parsed_scale_vt_1 @ 0x77b0c05d40] scale_vt diag set EnableGPUAcceleratedTransfer=0 -> status 0
+[Parsed_scale_vt_1 @ 0x77b0c05d40] scale_vt diag first transfer -> status 0
+[Parsed_scale_vt_1 @ 0x77b0c05d40] scale_vt diag query MostRecentConversionType -> status -12900
+[Parsed_psnr_9 @ 0x77b0c058c0] PSNR y:54.670965 u:58.878258 v:58.586548 average:55.653229 min:54.883636 max:56.335364
+DIAG 4:1 0 | scale_vt=960:540 | sw scale=960:540:flags=bicubic
+[Parsed_psnr_9 @ 0x789cc295c0] PSNR y:35.939465 u:52.416079 v:51.901477 average:37.648736 min:37.098728 max:38.634378
+DIAG 4:1 1.0 | scale_vt=960:540:sx=1:sy=1 | sw scale=960:540:flags=bicubic
+[Parsed_psnr_9 @ 0x798d01de00] PSNR y:35.939465 u:52.416079 v:51.901477 average:37.648736 min:37.098728 max:38.634378
+DIAG 4:1 1.5 | scale_vt=960:540:sx=1.5:sy=1.5 | sw scale=960:540:flags=bicubic
+[Parsed_psnr_9 @ 0x74f6ccf9c0] PSNR y:35.939465 u:52.416079 v:51.901477 average:37.648736 min:37.098728 max:38.634378
+
