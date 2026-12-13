@@ -41,10 +41,24 @@
 - 放弃标准：任何任务输出不同、帧数不符或解码报错（说明“返回前已出帧”的保证在这条远程解码路径上不成立）；或墙钟 / 辅助进程 CPU 反而上升。
 
 ## 改动
-（评估之后填写）
+`libavcodec/videotoolbox.c` 的 `videotoolbox_session_decode_frame()`：删掉 `VTDecompressionSessionDecodeFrame` 之后的
+`VTDecompressionSessionWaitForAsynchronousFrames` 调用，并用注释写明为什么可以不等（头文件的保证）。一处改动，没有新选项，
+对所有走 VideoToolbox 硬解的调用方生效（规则 8：这是改变了默认行为的源码改动；输出不变，少一次往返）。
+
+## 测量计划的调整（看到第一批结果之后写）
+- probe-0134-vt 是在机器不安静时测的（别的进程占 2.69 个核，P 簇被拉到 2.6 GHz），墙钟和 CPU 秒不能与 probe-0121-vt 比；
+  只有指令数可比（`tools/probecmp.py`）。
+- 单独为 001 排的完整 t1（t1-0135-vt）在安静闸门下一直没有开始，已撤回（WITHDRAWN，不是一次评估）。
+  001 的“完整 t1”改为与 002 的源码一起跑一次：002 的选项默认关闭，对 sheet / web / nc_social 来说两棵树的差别只有 001 这一处，
+  所以那一次完整 t1 同样能回答判据 (1)(2)，少烧一个作业的热。
 
 ## 结果
-（评估之后填写）
+- 只做测量的 run：probe-0121-vt、probe-0122-vt（改动前，nc_ingest 的构成与调用栈）；probe-0134-vt（改动后，机器不安静）；
+  t1-0133-vt（未改的树上 nc_ingest 的重新测量：5.1 J，rel 0.668，±8 %，noisy）。
+- probe-0134-vt 对 probe-0121-vt，每次循环的指令数（不受频率影响）：`VTDecoderXPCService` 0.945 → 0.934 G（−1.2 %），
+  其中 `sharedRootQueue` 线程 0.316 → 0.306 G（−3 %）；ffmpeg 的 `av:hevc:df*` 0.252 → 0.253 G（不变）；ffmpeg 合计 6.738 → 6.707 G。
+  avd0 中断每次循环 127 + 253 → 125 + 250。
+- 完整 t1：（待补）
 
 ## 分析
 （评估之后填写）
