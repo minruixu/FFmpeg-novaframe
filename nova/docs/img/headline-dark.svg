@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 132" width="920" height="132" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" role="img" aria-label="Headline results: energy 1,399 J to 132 J, mean extra power 31.4 W to 4.8 W, highest power peak 107 W to 29 W, hottest CPU temperature 102 to 48 degrees C">
+<rect x="0.5" y="0.5" width="217.0" height="131" rx="10" fill="none" stroke="#3a3a3a"/>
+<text x="20.0" y="34.0" font-size="13" font-weight="400" fill="#9c9c9c" text-anchor="start">Energy, six-task workload</text>
+<text x="20.0" y="80.0" font-size="38" font-weight="600" fill="#efefef" text-anchor="start">132 J</text>
+<path d="M20.0 101 h10 l-5 8 z" fill="#53c556"/>
+<text x="36.0" y="110" font-size="14"><tspan font-weight="600" fill="#53c556">−91%</tspan><tspan dx="7" font-size="13" fill="#9c9c9c">from 1,399 J</tspan></text>
+<rect x="234.5" y="0.5" width="217.0" height="131" rx="10" fill="none" stroke="#3a3a3a"/>
+<text x="254.0" y="34.0" font-size="13" font-weight="400" fill="#9c9c9c" text-anchor="start">Mean extra power</text>
+<text x="254.0" y="80.0" font-size="38" font-weight="600" fill="#efefef" text-anchor="start">4.8 W</text>
+<path d="M254.0 101 h10 l-5 8 z" fill="#53c556"/>
+<text x="270.0" y="110" font-size="14"><tspan font-weight="600" fill="#53c556">−85%</tspan><tspan dx="7" font-size="13" fill="#9c9c9c">from 31.4 W</tspan></text>
+<rect x="468.5" y="0.5" width="217.0" height="131" rx="10" fill="none" stroke="#3a3a3a"/>
+<text x="488.0" y="34.0" font-size="13" font-weight="400" fill="#9c9c9c" text-anchor="start">Highest power peak</text>
+<text x="488.0" y="80.0" font-size="38" font-weight="600" fill="#efefef" text-anchor="start">29 W</text>
+<path d="M488.0 101 h10 l-5 8 z" fill="#53c556"/>
+<text x="504.0" y="110" font-size="14"><tspan font-weight="600" fill="#53c556">−73%</tspan><tspan dx="7" font-size="13" fill="#9c9c9c">from 107 W</tspan></text>
+<rect x="702.5" y="0.5" width="217.0" height="131" rx="10" fill="none" stroke="#3a3a3a"/>
+<text x="722.0" y="34.0" font-size="13" font-weight="400" fill="#9c9c9c" text-anchor="start">Hottest CPU temperature</text>
+<text x="722.0" y="80.0" font-size="38" font-weight="600" fill="#efefef" text-anchor="start">48 °C</text>
+<path d="M722.0 101 h10 l-5 8 z" fill="#53c556"/>
+<text x="738.0" y="110" font-size="14"><tspan font-weight="600" fill="#53c556">−54 °C</tspan><tspan dx="7" font-size="13" fill="#9c9c9c">from 102 °C</tspan></text>
+</svg>

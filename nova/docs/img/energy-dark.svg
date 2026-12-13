@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 364" width="920" height="364" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" role="img" aria-label="Energy per task before and after: Film master encode 820 J to 38.4 J; Web delivery encode 271 J to 75.4 J; Contact sheet 26.8 J to 2.9 J; Frame-rate conversion 258 J to 5.9 J; Ingest 12.3 J to 6.8 J; Segment encode 10.5 J to 2.7 J">
+<text x="0.0" y="20.0" font-size="16" font-weight="600" fill="#efefef" text-anchor="start">Energy per task</text>
+<text x="0.0" y="42.0" font-size="13" font-weight="400" fill="#9c9c9c" text-anchor="start">Bar: the share of the original pipeline’s energy this fork still uses (full track = original).</text>
+<text x="0.0" y="80.0" font-size="14" font-weight="600" fill="#efefef" text-anchor="start">Film master encode</text>
+<text x="0.0" y="98.0" font-size="12.5" font-weight="400" fill="#9c9c9c" text-anchor="start">820 J → 38.4 J</text>
+<rect x="300" y="76" width="524" height="14" rx="4" fill="#0e3d7e"/>
+<path d="M300 76 h20.6 a4 4 0 0 1 4 4 v6 a4 4 0 0 1 -4 4 h-20.6 z" fill="#338ced"/>
+<text x="920.0" y="88.0" font-size="16" font-weight="600" fill="#efefef" text-anchor="end">−95%</text>
+<text x="0.0" y="130.0" font-size="14" font-weight="600" fill="#efefef" text-anchor="start">Web delivery encode</text>
+<text x="0.0" y="148.0" font-size="12.5" font-weight="400" fill="#9c9c9c" text-anchor="start">271 J → 75.4 J</text>
+<rect x="300" y="126" width="524" height="14" rx="4" fill="#0e3d7e"/>
+<path d="M300 126 h141.7 a4 4 0 0 1 4 4 v6 a4 4 0 0 1 -4 4 h-141.7 z" fill="#338ced"/>
+<text x="920.0" y="138.0" font-size="16" font-weight="600" fill="#efefef" text-anchor="end">−72%</text>
+<text x="0.0" y="180.0" font-size="14" font-weight="600" fill="#efefef" text-anchor="start">Contact sheet</text>
+<text x="0.0" y="198.0" font-size="12.5" font-weight="400" fill="#9c9c9c" text-anchor="start">26.8 J → 2.9 J</text>
+<rect x="300" y="176" width="524" height="14" rx="4" fill="#0e3d7e"/>
+<path d="M300 176 h53.1 a4 4 0 0 1 4 4 v6 a4 4 0 0 1 -4 4 h-53.1 z" fill="#338ced"/>
+<text x="920.0" y="188.0" font-size="16" font-weight="600" fill="#efefef" text-anchor="end">−89%</text>
+<text x="0.0" y="230.0" font-size="14" font-weight="600" fill="#efefef" text-anchor="start">Frame-rate conversion</text>
+<text x="0.0" y="248.0" font-size="12.5" font-weight="400" fill="#9c9c9c" text-anchor="start">258 J → 5.9 J</text>
+<rect x="300" y="226" width="524" height="14" rx="4" fill="#0e3d7e"/>
+<path d="M300 226 h8.1 a4 4 0 0 1 4 4 v6 a4 4 0 0 1 -4 4 h-8.1 z" fill="#338ced"/>
+<text x="920.0" y="238.0" font-size="16" font-weight="600" fill="#efefef" text-anchor="end">−98%</text>
+<text x="0.0" y="280.0" font-size="14" font-weight="600" fill="#efefef" text-anchor="start">Ingest</text>
+<text x="0.0" y="298.0" font-size="12.5" font-weight="400" fill="#9c9c9c" text-anchor="start">12.3 J → 6.8 J</text>
+<rect x="300" y="276" width="524" height="14" rx="4" fill="#0e3d7e"/>
+<path d="M300 276 h288.4 a4 4 0 0 1 4 4 v6 a4 4 0 0 1 -4 4 h-288.4 z" fill="#338ced"/>
+<text x="920.0" y="288.0" font-size="16" font-weight="600" fill="#efefef" text-anchor="end">−44%</text>
+<text x="0.0" y="330.0" font-size="14" font-weight="600" fill="#efefef" text-anchor="start">Segment encode</text>
+<text x="0.0" y="348.0" font-size="12.5" font-weight="400" fill="#9c9c9c" text-anchor="start">10.5 J → 2.7 J</text>
+<rect x="300" y="326" width="524" height="14" rx="4" fill="#0e3d7e"/>
+<path d="M300 326 h130.1 a4 4 0 0 1 4 4 v6 a4 4 0 0 1 -4 4 h-130.1 z" fill="#338ced"/>
+<text x="920.0" y="338.0" font-size="16" font-weight="600" fill="#efefef" text-anchor="end">−74%</text>
+</svg>

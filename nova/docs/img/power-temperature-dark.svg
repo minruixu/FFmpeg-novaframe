@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 370" width="920" height="370" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" role="img" aria-label="Mean extra power and peak CPU temperature per task, original pipeline against this fork: Film master encode 30.7 W to 3.1 W, 89 to 38 degrees C; Web delivery encode 84.2 W to 13.0 W, 102 to 48 degrees C; Contact sheet 58.1 W to 3.0 W, 93 to 41 degrees C; Frame-rate conversion 20.4 W to 0.9 W, 61 to 36 degrees C; Ingest 10.1 W to 6.3 W, 46 to 41 degrees C; Segment encode 23.9 W to 5.5 W, 55 to 41 degrees C">
+<text x="0.0" y="20.0" font-size="16" font-weight="600" fill="#efefef" text-anchor="start">Power and temperature per task</text>
+<circle cx="670" cy="15" r="5" fill="#1757ac"/>
+<text x="681.0" y="19.5" font-size="13" font-weight="400" fill="#9c9c9c" text-anchor="start">Original pipeline</text>
+<circle cx="810" cy="15" r="5" fill="#6aabf1"/>
+<text x="821.0" y="19.5" font-size="13" font-weight="400" fill="#9c9c9c" text-anchor="start">This fork</text>
+<text x="0.0" y="100.5" font-size="13.5" font-weight="400" fill="#efefef" text-anchor="start">Film master encode</text>
+<text x="0.0" y="140.5" font-size="13.5" font-weight="400" fill="#efefef" text-anchor="start">Web delivery encode</text>
+<text x="0.0" y="180.5" font-size="13.5" font-weight="400" fill="#efefef" text-anchor="start">Contact sheet</text>
+<text x="0.0" y="220.5" font-size="13.5" font-weight="400" fill="#efefef" text-anchor="start">Frame-rate conversion</text>
+<text x="0.0" y="260.5" font-size="13.5" font-weight="400" fill="#efefef" text-anchor="start">Ingest</text>
+<text x="0.0" y="300.5" font-size="13.5" font-weight="400" fill="#efefef" text-anchor="start">Segment encode</text>
+<text x="190.0" y="58.0" font-size="13" font-weight="400" fill="#9c9c9c" text-anchor="start">Mean extra power while the task runs</text>
+<line x1="190.0" x2="190.0" y1="74" y2="316" stroke="#303030"/>
+<text x="190.0" y="334.0" font-size="12" font-weight="400" fill="#9c9c9c" text-anchor="middle">0 W</text>
+<line x1="300.3" x2="300.3" y1="74" y2="316" stroke="#303030"/>
+<text x="300.3" y="334.0" font-size="12" font-weight="400" fill="#9c9c9c" text-anchor="middle">30 W</text>
+<line x1="410.7" x2="410.7" y1="74" y2="316" stroke="#303030"/>
+<text x="410.7" y="334.0" font-size="12" font-weight="400" fill="#9c9c9c" text-anchor="middle">60 W</text>
+<line x1="521.0" x2="521.0" y1="74" y2="316" stroke="#303030"/>
+<text x="521.0" y="334.0" font-size="12" font-weight="400" fill="#9c9c9c" text-anchor="middle">90 W</text>
+<line x1="201.4" x2="302.9" y1="96" y2="96" stroke="#474747" stroke-width="2" stroke-linecap="round"/>
+<circle cx="302.9" cy="96" r="6" fill="#1757ac" stroke="#0d1117" stroke-width="2"/>
+<circle cx="201.4" cy="96" r="6" fill="#6aabf1" stroke="#0d1117" stroke-width="2"/>
+<text x="201.4" y="84" font-size="12.5" font-weight="600" fill="#efefef" text-anchor="middle" paint-order="stroke" stroke="#0d1117" stroke-width="4" stroke-linejoin="round">3.1</text>
+<line x1="237.8" x2="499.7" y1="136" y2="136" stroke="#474747" stroke-width="2" stroke-linecap="round"/>
+<circle cx="499.7" cy="136" r="6" fill="#1757ac" stroke="#0d1117" stroke-width="2"/>
+<circle cx="237.8" cy="136" r="6" fill="#6aabf1" stroke="#0d1117" stroke-width="2"/>
+<text x="237.8" y="124" font-size="12.5" font-weight="600" fill="#efefef" text-anchor="middle" paint-order="stroke" stroke="#0d1117" stroke-width="4" stroke-linejoin="round">13.0</text>
+<text x="499.7" y="124" font-size="12.5" fill="#9c9c9c" text-anchor="middle" paint-order="stroke" stroke="#0d1117" stroke-width="4" stroke-linejoin="round">84.2</text>
+<line x1="201.0" x2="403.7" y1="176" y2="176" stroke="#474747" stroke-width="2" stroke-linecap="round"/>
+<circle cx="403.7" cy="176" r="6" fill="#1757ac" stroke="#0d1117" stroke-width="2"/>
+<circle cx="201.0" cy="176" r="6" fill="#6aabf1" stroke="#0d1117" stroke-width="2"/>
+<text x="201.0" y="164" font-size="12.5" font-weight="600" fill="#efefef" text-anchor="middle" paint-order="stroke" stroke="#0d1117" stroke-width="4" stroke-linejoin="round">3.0</text>
+<line x1="193.3" x2="265.0" y1="216" y2="216" stroke="#474747" stroke-width="2" stroke-linecap="round"/>
+<circle cx="265.0" cy="216" r="6" fill="#1757ac" stroke="#0d1117" stroke-width="2"/>
+<circle cx="193.3" cy="216" r="6" fill="#6aabf1" stroke="#0d1117" stroke-width="2"/>
+<text x="193.3" y="204" font-size="12.5" font-weight="600" fill="#efefef" text-anchor="middle" paint-order="stroke" stroke="#0d1117" stroke-width="4" stroke-linejoin="round">0.9</text>
+<line x1="213.2" x2="227.1" y1="256" y2="256" stroke="#474747" stroke-width="2" stroke-linecap="round"/>
+<circle cx="227.1" cy="256" r="6" fill="#1757ac" stroke="#0d1117" stroke-width="2"/>
+<circle cx="213.2" cy="256" r="6" fill="#6aabf1" stroke="#0d1117" stroke-width="2"/>
+<text x="213.2" y="244" font-size="12.5" font-weight="600" fill="#efefef" text-anchor="middle" paint-order="stroke" stroke="#0d1117" stroke-width="4" stroke-linejoin="round">6.3</text>
+<line x1="210.2" x2="277.9" y1="296" y2="296" stroke="#474747" stroke-width="2" stroke-linecap="round"/>
+<circle cx="277.9" cy="296" r="6" fill="#1757ac" stroke="#0d1117" stroke-width="2"/>
+<circle cx="210.2" cy="296" r="6" fill="#6aabf1" stroke="#0d1117" stroke-width="2"/>
+<text x="210.2" y="284" font-size="12.5" font-weight="600" fill="#efefef" text-anchor="middle" paint-order="stroke" stroke="#0d1117" stroke-width="4" stroke-linejoin="round">5.5</text>
+<text x="577.0" y="58.0" font-size="13" font-weight="400" fill="#9c9c9c" text-anchor="start">Peak CPU temperature during the task</text>
+<line x1="618.4" x2="618.4" y1="74" y2="316" stroke="#303030"/>
+<text x="618.4" y="334.0" font-size="12" font-weight="400" fill="#9c9c9c" text-anchor="middle">40 °C</text>
+<line x1="701.1" x2="701.1" y1="74" y2="316" stroke="#303030"/>
+<text x="701.1" y="334.0" font-size="12" font-weight="400" fill="#9c9c9c" text-anchor="middle">60 °C</text>
+<line x1="783.9" x2="783.9" y1="74" y2="316" stroke="#303030"/>
+<text x="783.9" y="334.0" font-size="12" font-weight="400" fill="#9c9c9c" text-anchor="middle">80 °C</text>
+<line x1="866.6" x2="866.6" y1="74" y2="316" stroke="#303030"/>
+<text x="866.6" y="334.0" font-size="12" font-weight="400" fill="#9c9c9c" text-anchor="middle">100 °C</text>
+<line x1="611.3" x2="821.1" y1="96" y2="96" stroke="#474747" stroke-width="2" stroke-linecap="round"/>
+<circle cx="821.1" cy="96" r="6" fill="#1757ac" stroke="#0d1117" stroke-width="2"/>
+<circle cx="611.3" cy="96" r="6" fill="#6aabf1" stroke="#0d1117" stroke-width="2"/>
+<text x="611.3" y="84" font-size="12.5" font-weight="600" fill="#efefef" text-anchor="middle" paint-order="stroke" stroke="#0d1117" stroke-width="4" stroke-linejoin="round">38.3</text>
+<line x1="651.9" x2="876.1" y1="136" y2="136" stroke="#474747" stroke-width="2" stroke-linecap="round"/>
+<circle cx="876.1" cy="136" r="6" fill="#1757ac" stroke="#0d1117" stroke-width="2"/>
+<circle cx="651.9" cy="136" r="6" fill="#6aabf1" stroke="#0d1117" stroke-width="2"/>
+<text x="651.9" y="124" font-size="12.5" font-weight="600" fill="#efefef" text-anchor="middle" paint-order="stroke" stroke="#0d1117" stroke-width="4" stroke-linejoin="round">48.1</text>
+<text x="876.1" y="124" font-size="12.5" fill="#9c9c9c" text-anchor="middle" paint-order="stroke" stroke="#0d1117" stroke-width="4" stroke-linejoin="round">102</text>
+<line x1="623.3" x2="839.3" y1="176" y2="176" stroke="#474747" stroke-width="2" stroke-linecap="round"/>
+<circle cx="839.3" cy="176" r="6" fill="#1757ac" stroke="#0d1117" stroke-width="2"/>
+<circle cx="623.3" cy="176" r="6" fill="#6aabf1" stroke="#0d1117" stroke-width="2"/>
+<text x="623.3" y="164" font-size="12.5" font-weight="600" fill="#efefef" text-anchor="middle" paint-order="stroke" stroke="#0d1117" stroke-width="4" stroke-linejoin="round">41.2</text>
+<line x1="600.2" x2="704.0" y1="216" y2="216" stroke="#474747" stroke-width="2" stroke-linecap="round"/>
+<circle cx="704.0" cy="216" r="6" fill="#1757ac" stroke="#0d1117" stroke-width="2"/>
+<circle cx="600.2" cy="216" r="6" fill="#6aabf1" stroke="#0d1117" stroke-width="2"/>
+<text x="600.2" y="204" font-size="12.5" font-weight="600" fill="#efefef" text-anchor="middle" paint-order="stroke" stroke="#0d1117" stroke-width="4" stroke-linejoin="round">35.6</text>
+<line x1="622.5" x2="642.0" y1="256" y2="256" stroke="#474747" stroke-width="2" stroke-linecap="round"/>
+<circle cx="642.0" cy="256" r="6" fill="#1757ac" stroke="#0d1117" stroke-width="2"/>
+<circle cx="622.5" cy="256" r="6" fill="#6aabf1" stroke="#0d1117" stroke-width="2"/>
+<text x="622.5" y="244" font-size="12.5" font-weight="600" fill="#efefef" text-anchor="middle" paint-order="stroke" stroke="#0d1117" stroke-width="4" stroke-linejoin="round">41.0</text>
+<line x1="623.8" x2="680.9" y1="296" y2="296" stroke="#474747" stroke-width="2" stroke-linecap="round"/>
+<circle cx="680.9" cy="296" r="6" fill="#1757ac" stroke="#0d1117" stroke-width="2"/>
+<circle cx="623.8" cy="296" r="6" fill="#6aabf1" stroke="#0d1117" stroke-width="2"/>
+<text x="623.8" y="284" font-size="12.5" font-weight="600" fill="#efefef" text-anchor="middle" paint-order="stroke" stroke="#0d1117" stroke-width="4" stroke-linejoin="round">41.3</text>
+</svg>
