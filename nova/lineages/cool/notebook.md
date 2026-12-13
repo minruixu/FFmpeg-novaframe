@@ -52,8 +52,10 @@ FFmpeg 源码和构建不在范围内。轮次 R1（harness h1），预算 5 个
   按"起点 16 个忙核"算上界约 5.6 倍【推算】，离 6 倍不远。R0 的留出集上 normal 档 web 的倍数比开发集大 26 %。
 - web 的 p5：t1 −0.08，t2（noisy 那次）−0.71（容差 1.5）。27 帧线程 + VBV 本来不可重复，样本只有一个。
 - h1 的 ±%：窗口里重复多次的短任务 ±% 小（web 6 次重复 ±12 %）；只跑一次的长任务最差（master ±39 %）。
-- **机器不安静时一切测量作废**：2026-12-12 至 13 日 `ApplicationsStorageExtension` / `StorageManagementService`
-  （系统设置的"储存空间"面板开着）持续占 1–2 个核，空闲窗口 10–28 W。提交前先看 `top`。
+- **机器不安静时一切测量作废**：2026-12-13 `ApplicationsStorageExtension` / `StorageManagementService`
+  （系统设置的"储存空间"面板开着，各累计约 4 小时 CPU）持续占 1–2 个核，空闲窗口 6–28 W，并把 background 用的 P 簇
+  抬到约 2.6 GHz（安静时 1.45 GHz）——background 候选的能量和时间都变了样。提交前先看 `top`。
+  12 月 12 日 t2-0130 被打扰的原因没有查。
 
 ## 5. 未解决的问题和下一步候选假设
 1. sheet 的 cool 分支（002）：等机器安静后 `--only sheet --profile cool --fresh` 重测再决定。
