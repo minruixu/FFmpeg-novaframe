@@ -1,7 +1,7 @@
 # 001 `scale_vt` 的取样位置对齐 swscale（小数的源窗口偏移），nc_social 改走零拷贝
 
 - 谱系 / 父提交: scale / 9c54888
-- 状态: 进行中
+- 状态: 撤销
 
 ## 假设（改代码之前写）
 机制：
@@ -37,5 +37,79 @@
   3. 因为改了源码：保留之前跑一次完整 t1，其他五个任务相对参考没有 resolved 的变差。
 - 放弃标准：硬件缩放器不理会小数偏移（所有试过的偏移——源侧和目标侧——同位置 PSNR 的改善都不到 2 dB），或画质门槛不过。
 
+## 第一次诊断的结果（t0-0129-scale，只做测量；在提交第二次诊断之前写）
+构建里给 `scale_vt` 加了只用于诊断的旋钮（源窗口的小数平移 `sx/sy`、窗口内缩 `shrink`、目标窗口平移 `dx/dy`、按名字设置 / 读取会话属性），
+recipe 对每种设置各缩 5 帧并与 swscale 的结果算三个平面的 PSNR（`diag/001-diag-phase-1.sh`）。micro 素材，2:1，对 swscale 双三次：
+
+| 设置 | PSNR y / u / v（dB） |
+|---|---|
+| 默认（整帧窗口，无平移） | 41.05 / 55.05 / 54.95 |
+| 整帧窗口平移 0.25、0.375、0.5 px；4:1 时平移 1、1.5 px | 与不平移逐位相同（41.046768；4:1 是 35.939465） |
+| 内缩 2 px 的窗口（swscale 一侧裁同样的窗口）：平移 0 | 41.88 |
+| 同上，平移 0.25 / 0.375 / 0.5 / 0.75（两个方向或只一个方向） | 与平移 0 逐位相同（41.881156） |
+| 同上，平移 1 px | 41.71 |
+| 同上，平移 −0.5 px | 33.44 |
+| 目标窗口平移 ±0.25 px | 与默认逐位相同 |
+| `DownsamplingMode=Average` | 与默认逐位相同 |
+| 属性 `UseOptimalMSRCoefficients=true` | **53.89 / 54.85 / 54.78** |
+| 属性 `EnableHardwareAcceleratedTransfer=false` | 57.14 / 58.03 / 57.47 |
+| 再加 `EnableGPUAcceleratedTransfer=false` | 54.67 / 58.88 / 58.59 |
+
+读法：
+- **预测错了：clean aperture 的小数偏移不起作用。** 小数部分被向下取整（0.75 等于 0，−0.5 等于 −1）；窗口伸出画面时连整数平移也被忽略。
+  目标侧的小数偏移同样无效。假设的第 2 步在 clean aperture 这条路上不成立。
+- 平移 0 与平移 1 px 几乎对称（41.88 对 41.71），所以默认取样位置的真值就是 0.5 个源像素（左上角对齐），不是 R0 抛物线估出的 0.37。预测的这一半对了。
+- 会话自己报告的可写属性（`VTSessionCopySupportedPropertyDictionary`）里有两个不在公开头文件里的：`SourceCropRectangle`、`DestinationRectangle`；
+  `HardwareSupportsFractionalDimensions` 读出来是 true。所以“小数的源原点”还有一条没试过的路：把窗口作为 `SourceCropRectangle` 给会话。
+- 没有预料到的发现：`UseOptimalMSRCoefficients`（SDK 的 `VideoToolbox.tbd` 里有这个导出符号，公开头文件里没有，会话的属性表里也没有列出）
+  一打开，硬件缩放的画面与 swscale 双三次的差就从 41.05 dB 变成 53.89 dB——位置和滤波核一起对上了。这是另一个机制（换一套系数），不是本条假设的机制。
+  它是否仍由硬件缩放器完成、别的倍数下是否成立，还不知道。
+
+第二次诊断（t0，只做测量，`diag/001-diag-phase-2.sh`）问三件事：
+1. `SourceCropRectangle` 的小数原点是否起作用（本条假设剩下的唯一一条路）。预测：若起作用，内缩窗口平移 0.5 px 时同位置亮度 PSNR ≥ 46 dB，
+   平移 0 与平移 1 px 仍是 41.9 / 41.7；若仍被取整，本条假设按放弃标准结束。
+2. `UseOptimalMSRCoefficients` 的画面是哪一种软件核（对 bicubic / bilinear / area / lanczos / spline）、4:1、3:1、1.5:1、1:1 时如何、
+   是否仍然遵守 clean aperture 的裁剪。这些数字属于下一条假设（002）的依据，不在本条里做保留 / 撤销的决定。
+3. 会话对一个不存在的属性名返回什么状态（审计用：能否靠返回值发现系统不认识某个属性）。
+
 ## 改动
-（评估之后补）
+只有诊断用的改动，没有候选：`libavfilter/vf_scale_vt.c` 加了一组只用于诊断的选项（全文 `diag/001-scale-vt-diag-knobs.patch`），
+recipe 在正式命令前面加了诊断段（`diag/001-diag-phase-1.sh`、`001-diag-phase-2.sh`，输出 `001-diag-phase-{1,2}.out.txt`）。两者都没有提交进分支。
+
+## 结果
+- 只做测量的 run：`probe-0123-scale`（起点 recipe 的能量去向，见 notebook 第 4 节）；`t0-0129-scale`（第一次诊断，表在上面）；
+  `t0-0131-scale`（第二次诊断）。本条没有做 t1：按放弃标准，在测能量之前就结束了。对比基准：t1-0119-ref1（nc_social 3.9 J，rel 0.372，±9 %）。
+- 第二次诊断（micro 素材，5 帧；亮度 / 色度 PSNR，dB）：
+
+  | 设置 | 对 swscale | y / u / v |
+  |---|---|---|
+  | `SourceCropRectangle`，内缩窗口，原点平移 0 / 0.25 / 0.5 | bicubic（同样的窗口） | 41.88 / 54.11 / 53.95，三者逐位相同 |
+  | 同上，平移 1 px | 同上 | 41.71 |
+  | `SourceCropRectangle` 整帧，原点 0.5（缩放模式 Normal 或 CropSourceToCleanAperture） | bicubic | 41.05，与默认逐位相同 |
+  | `UseOptimalMSRCoefficients`，2:1 | bicubic / bilinear / area / lanczos / spline | 53.89 / 46.23 / 50.53 / **56.63** / 55.12（色度 54.4–54.9） |
+  | 同上，4:1（默认系数是 35.94） | bicubic / area | 46.53 / 46.63 |
+  | 同上，3:1（默认 38.00） | bicubic | 49.05 |
+  | 同上，1.5:1（默认 46.41） | bicubic | 61.38 |
+  | 1:1，默认或“最优”系数 | 不缩放 | y 无穷大（逐位相同），u 56.56，v 56.49 |
+  | `UseOptimalMSRCoefficients` + 内缩窗口，平移 0 / 平移 1 px（swscale 一侧 `crop exact=1`） | bicubic | y 54.77 / 54.76（裁剪照常生效） |
+  | 不存在的属性名 | – | `VTSessionSetProperty` 返回 −12900（kVTPropertyNotSupportedErr） |
+
+## 分析
+- **本条假设的机制不成立。** 硬件缩放器的源窗口原点只取整数：clean aperture 的小数偏移、`SourceCropRectangle` 的小数原点、目标窗口的小数偏移都被取整
+  （或在窗口伸出画面时被忽略），尽管会话报告 `HardwareSupportsFractionalDimensions = true`。按事先写的放弃标准（所有试过的偏移改善都不到 2 dB）结束。
+- 预测对的一半：默认取样位置确实是左上角对齐（偏 0.5 个源像素 × (倍数−1)）：平移 0 与平移 1 px 的 PSNR 对称（41.88 / 41.71）。
+- 预测之外、比假设更有用的发现：硬件缩放器有第二套系数。属性 `UseOptimalMSRCoefficients` 打开后，画面在 2:1 时与 swscale 的 lanczos 差 56.6 dB、
+  与任务参考所用的双三次差 53.9 dB（默认系数是 41.0 dB）；别的倍数同样大幅改善；1:1 时亮度逐位不变；clean aperture 的整数裁剪照常生效。
+  默认那套系数不只是位置偏，核也粗（3:1、4:1 时只有 36–38 dB）。
+- 这个属性的身份：公开头文件 `VTPixelTransferProperties.h` 里没有；SDK 的 `VideoToolbox.tbd` 导出了 `kVTPixelTransferPropertyKey_UseOptimalMSRCoefficients`；
+  会话的 `VTSessionCopySupportedPropertyDictionary` 没有列出它，但 `VTSessionSetProperty` 接受它（返回 0），而对不认识的名字返回 −12900。
+  所以系统若哪天不再认识它，调用方能从返回值知道。它是否仍在硬件缩放器上完成、能量是否与默认系数相同：还没有测，是 002 的内容。
+- 旁证：1:1 的“缩放”亮度逐位不变而色度只有 56.5 dB——`scale_vt` 每次都会把色度重新取样一遍（很可能是目标缓冲没有色度取样位置的标记，
+  系统按另一种位置换算）。对任务的指标无关紧要（编码后的色度 PSNR 是 44–47 dB），记在 notebook 里。
+- 学到的做法：一次构建里放一组按名字设置属性的旋钮、一个 recipe 里扫几十种设置（每种 5 帧），两次 t0 就回答了 R0 留下的“取样位置能不能修”。
+
+## 决定
+撤销。源码和 recipe 回到父提交的状态（诊断补丁和脚本留在 `diag/`）。假设里“小数偏移”的机制被否定；“换一套系数”的机制另开 002，带自己的预测。
+
+## external
+无（只读了本机 SDK 的头文件和 `VideoToolbox.tbd`）
