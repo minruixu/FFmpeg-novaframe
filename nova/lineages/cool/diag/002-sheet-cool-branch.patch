@@ -1,0 +1,33 @@
+diff --git a/nova/recipes/sheet.sh b/nova/recipes/sheet.sh
+index 572c426..f163097 100644
+--- a/nova/recipes/sheet.sh
++++ b/nova/recipes/sheet.sh
+@@ -10,7 +10,28 @@
+ # unless fps, at the same rate, could keep them; the 12 frames fps keeps are the same frames.
+ # Assumes what a film master is: H.264, 8-bit 4:2:0, constant frame rate, untouched timestamps.
+ # With irregular timestamps the decoder option could leave out a frame that fps would have kept.
++#
++# The "cool" profile (NV_PROFILE=cool: 6 times the starting design's run time allowed instead of 3;
++# lineage cool, journal 002). The same two commands, with ffprobe and the hardware-decode ffmpeg
++# under the "background" class (taskpolicy -c background): their own threads run on a Performance
++# cluster at its lowest clock instead of a Super core. The decoder hardware and the system's
++# decoder service are not affected by the class. The software fallback stays in the default class:
++# software decoding under "background" has six slow cores where the starting design uses up to
++# sixteen fast ones, and its run time would have no bound inside the 6x limit. This branch is
++# complete in itself and does not depend on the normal commands below.
+ set -eu
++if [ "${NV_PROFILE:-normal}" = cool ]; then
++  D=$(/usr/sbin/taskpolicy -c background "$FFPROBE" -v error -show_entries format=duration -of csv=p=0 "$SRC")
++  if /usr/sbin/taskpolicy -c background "$FFMPEG" -v error -y -threads 1 \
++       -hwaccel videotoolbox -hwaccel_output_format videotoolbox_vld \
++       -skip_nonref_fps "12/$D" -i "$SRC" \
++       -vf "fps=12/$D,hwdownload,format=nv12,scale=480:-2,tile=4x3" -frames:v 1 "$NV_OUT/sheet.jpg"; then
++    exit 0
++  fi
++  echo "sheet: hardware decode path failed, using software decode" >&2
++  exec "$FFMPEG" -v error -y -skip_nonref_fps "12/$D" -i "$SRC" \
++    -vf "fps=12/$D,scale=480:-2,tile=4x3" -frames:v 1 "$NV_OUT/sheet.jpg"
++fi
+ D=$("$FFPROBE" -v error -show_entries format=duration -of csv=p=0 "$SRC")
+ if "$FFMPEG" -v error -y -threads 1 -hwaccel videotoolbox -hwaccel_output_format videotoolbox_vld \
+      -skip_nonref_fps "12/$D" -i "$SRC" \
