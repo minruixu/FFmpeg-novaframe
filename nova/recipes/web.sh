@@ -2,7 +2,7 @@
 # web: the master -> the bitrate-limited version published on the site (H.264 + AAC in mp4).
 #
 # The starting design's command with three changes (lineages enc and x264; enc journal 001 to
-# 003, x264 journal 001). Bitrate, VBV, scaling, audio and container options are untouched;
+# 003, x264 journal 001 and 003). Bitrate, VBV, scaling, audio and container options are untouched;
 # x264 still picks its own thread count.
 #
 # 1. -bg_share 85 (an ffmpeg-nova option, off by default)
@@ -32,16 +32,23 @@
 #    copied back and handed to x264 as before. If the hardware decoder cannot be used ffmpeg
 #    falls back to software decoding by itself.
 #
-# 3. -preset medium (was slow)
+# 3. -preset medium (was slow), searching 2 reference frames instead of 3
 #    At 7 Mbit/s on the 5 s test input, medium needs 0.66 of slow's CPU time and scores the same
 #    (VMAF +0.04, 5th percentile +0.14, PSNR +0.11 dB; file 3 % larger, inside the bitrate
 #    control's own run-to-run variation). "fast" was not taken: VMAF -0.73, 5th percentile -1.49.
-#    -x264-params dpb-size=5: medium searches 3 reference frames where slow searched 5; x264 would
+#    -x264-params ref=2:mixed-refs=0: 62 % of this job's CPU time is motion search, and the
+#    search is repeated per reference frame (with mixed-refs: per reference frame for every
+#    8x8 block). On this kind of picture the third frame finds almost nothing the first two do
+#    not: against medium as it is, 0.83 of the CPU time for VMAF -0.11, 5th percentile -0.21
+#    (run-to-run variation of this job: 0.05 and 0.2). What "fast" loses comes from its
+#    other change, RD mode decision in B-frames (subme 6: VMAF -0.48, 5th percentile -1.34);
+#    that one is kept.
+#    -x264-params dpb-size=5: fewer reference frames are searched than slow's 5; x264 would
 #    then signal level 4.0 instead of the starting design's 5.0. dpb-size=5 declares the same
 #    5-frame decoder buffer as before, so the published file keeps its level; it does not change
 #    how many frames are searched. (Without it the file would be level 4.0, which more devices
 #    accept; that is a choice for the owner, not made here.)
 set -eu
 exec nice -n 10 "$FFMPEG" -v error -y -bg_share 85 -threads 4 -hwaccel videotoolbox -i "$SRC" -vf "scale=-2:'min(1080,ih)'" \
-  -c:v libx264 -preset medium -x264-params dpb-size=5 -profile:v high -pix_fmt yuv420p -b:v 7M -maxrate 8M -bufsize 16M \
+  -c:v libx264 -preset medium -x264-params dpb-size=5:ref=2:mixed-refs=0 -profile:v high -pix_fmt yuv420p -b:v 7M -maxrate 8M -bufsize 16M \
   -movflags +faststart -c:a aac -b:a 192k "$NV_OUT/web.mp4"
