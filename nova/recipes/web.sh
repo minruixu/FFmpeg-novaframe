@@ -1,15 +1,30 @@
 #!/bin/sh
 # web: the master -> the bitrate-limited version published on the site (H.264 + AAC in mp4).
 #
-# The starting design's command with three changes (lineage enc, journal 001 to 003). Bitrate,
-# VBV, scaling, audio and container options are untouched; x264 still picks its own thread count.
+# The starting design's command with three changes (lineages enc and x264; enc journal 001 to
+# 003, x264 journal 001). Bitrate, VBV, scaling, audio and container options are untouched;
+# x264 still picks its own thread count.
 #
-# 1. taskpolicy -c utility
-#    Caps the process at the "utility" quality-of-service class. This job keeps about ten cores
-#    busy; under the cap macOS runs all three core clusters 0.3-0.8 GHz below their top clocks:
-#    0.81 of the energy for 1.17 times the run time. The "background" class used for the master
-#    would need a third of the energy but 6.4 times the run time (it allows six slow cores, this
-#    job uses ten fast ones), which is over the 3x limit.
+# 1. -bg_share 85 (an ffmpeg-nova option, off by default)
+#    macOS offers this job two places to run. As started here (no scheduling class): about ten
+#    cores of all three clusters near their top clocks; the starting design drew 74 W above
+#    idle that way, 96 W at the peak. In the "background" state that the master recipe uses:
+#    six efficiency-tier cores at their lowest clock, about half the energy for the same work,
+#    but five to six times the run time, which is over the 3x limit. With -bg_share 85 ffmpeg
+#    alternates between the two: 340 ms in the background state, then 60 ms out of it, and so
+#    on, 85 % of the run time in the background state. About half of the work is then done in
+#    each state, and in the 60 ms slices the fastest cluster does not get to its top clock.
+#    Measured on the 5 s test input against the previous recipe (taskpolicy -c utility, no
+#    -bg_share): 0.73 of the energy; 13 W instead of 51 W above idle on average; the highest
+#    one-second reading 21 W instead of 70 W; 2.8 times the run time (1.98 times the starting
+#    design's). The pictures are not affected: the same instructions run, on other cores and
+#    at another clock.
+#    Why 85: the share is the one number that trades run time for energy, and at 85 the job
+#    stays a third below the 3x limit on the test input.
+#    Why no taskpolicy -c utility any more: a process under that cap that enters the
+#    background state while it runs does not get the background state's cores and clock
+#    (measured: both efficiency clusters stay near 3 GHz; the job took about twice as long
+#    for at most a tenth less energy).
 #
 # 2. -hwaccel videotoolbox
 #    The input is a 40 Mbit/s H.264 master; decoding it in software was 12-25 % of the job's CPU
@@ -27,6 +42,6 @@
 #    how many frames are searched. (Without it the file would be level 4.0, which more devices
 #    accept; that is a choice for the owner, not made here.)
 set -eu
-exec nice -n 10 taskpolicy -c utility "$FFMPEG" -v error -y -threads 4 -hwaccel videotoolbox -i "$SRC" -vf "scale=-2:'min(1080,ih)'" \
+exec nice -n 10 "$FFMPEG" -v error -y -bg_share 85 -threads 4 -hwaccel videotoolbox -i "$SRC" -vf "scale=-2:'min(1080,ih)'" \
   -c:v libx264 -preset medium -x264-params dpb-size=5 -profile:v high -pix_fmt yuv420p -b:v 7M -maxrate 8M -bufsize 16M \
   -movflags +faststart -c:a aac -b:a 192k "$NV_OUT/web.mp4"
